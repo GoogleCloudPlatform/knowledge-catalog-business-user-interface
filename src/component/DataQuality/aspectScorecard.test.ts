@@ -132,4 +132,18 @@ describe('normalizeAspectValue', () => {
     const plain = { score: 93.72, dimensions: [{ name: 'validity', score: 99.99 }] };
     expect(normalizeAspectValue(plain)).toEqual(plain);
   });
+
+  it('unwraps a Value-shaped object that omits the kind discriminator', () => {
+    // Some aspect data carries {stringValue: "..."} (or numberValue/boolValue)
+    // without the sibling `kind` tag - FieldItem.tsx's getSimpleDisplayValue
+    // already tolerates this; normalizeAspectValue must too.
+    expect(normalizeAspectValue({ stringValue: 'hello' })).toBe('hello');
+    expect(normalizeAspectValue({ numberValue: 42 })).toBe(42);
+    expect(normalizeAspectValue({ boolValue: true })).toBe(true);
+  });
+
+  it('unwraps a kind-less Value nested inside a plain object', () => {
+    expect(normalizeAspectValue({ content: { stringValue: '<p>doc</p>' } }))
+      .toEqual({ content: '<p>doc</p>' });
+  });
 });

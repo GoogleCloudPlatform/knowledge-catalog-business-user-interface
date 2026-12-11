@@ -91,6 +91,10 @@ vi.mock('../component/DataProducts/DataProductsDetailView', () => ({
   default: () => <div data-testid="data-products-detail-component">Data Products Detail Component</div>,
 }));
 
+vi.mock('../component/DataDomains/DataDomainsExplorer', () => ({
+  default: () => <div data-testid="data-domains-component">Data Domains Component</div>,
+}));
+
 // Mock ProtectedRoute to render children if user is authenticated
 vi.mock('../auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => {
@@ -350,6 +354,30 @@ describe('Routing', () => {
     });
   });
 
+  describe('Data Domains Routes', () => {
+    it('renders DataDomains on /data-domains', () => {
+      mockUser = { email: 'test@example.com' };
+      mockLocation = { pathname: '/data-domains' };
+      render(
+        <MemoryRouter initialEntries={['/data-domains']}>
+          <Routing />
+        </MemoryRouter>
+      );
+      expect(screen.getByTestId('data-domains-component')).toBeInTheDocument();
+    });
+
+    it('no longer has a /data-domains-details route', () => {
+      mockUser = { email: 'test@example.com' };
+      mockLocation = { pathname: '/data-domains-details' };
+      render(
+        <MemoryRouter initialEntries={['/data-domains-details']}>
+          <Routing />
+        </MemoryRouter>
+      );
+      expect(screen.queryByTestId('data-domains-component')).not.toBeInTheDocument();
+    });
+  });
+
   describe('Guide Route', () => {
     it('should render UserGuide component when user is authenticated', () => {
       mockUser = { email: 'test@example.com' };
@@ -468,6 +496,7 @@ describe('Routing', () => {
       '/glossaries',
       '/data-products',
       '/data-products-details',
+      '/data-domains',
       '/guide',
       '/help-support',
     ];

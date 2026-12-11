@@ -28,10 +28,12 @@ interface TabPanelProps {
   children?: React.ReactNode;
   index: number;
   value: number;
+  /** Override the default top padding, for consumers that space tabs themselves. */
+  padding?: string;
 }
 
 function CustomTabPanel(props: TabPanelProps) {
-  const { children, value, index, ...other } = props;
+  const { children, value, index, padding, ...other } = props;
 
   return (
     <>
@@ -43,7 +45,7 @@ function CustomTabPanel(props: TabPanelProps) {
         style={{ height: '100%' }}
         {...other}
       >
-        {value === index && <Box sx={{ padding:"20px 0px 0px 0px", height: '100%' }}>{children}</Box>}
+        {value === index && <Box sx={{ padding: padding ?? "20px 0px 0px 0px", height: '100%' }}>{children}</Box>}
       </div>
     </>
   );

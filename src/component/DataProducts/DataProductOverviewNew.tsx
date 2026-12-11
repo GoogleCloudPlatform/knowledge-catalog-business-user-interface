@@ -15,6 +15,7 @@ import TableView from '../Table/TableView';
 import { SchemaOutlined as SchemaIcon, Check as CheckIcon, ContentCopy, ListAltOutlined, LocationOnOutlined, LabelOutlined as LabelIcon } from '@mui/icons-material';
 import { useNotification } from '../../contexts/NotificationContext';
 import { normalizeSystemName, toJsDate } from '../../utils/resourceUtils';
+import { renderDocumentation } from '../../utils/htmlContent';
 
 const StringRenderer = ({ value }:any) => {
   const isHtml = /<\/?[a-z][\s\S]*>/i.test(value);
@@ -179,11 +180,16 @@ const { date: updateDate, time: updateTime } = getUtcDateTimeParts(passedUpdateT
   let contacts = entry.aspects[`${number}.global.contacts`]?.data?.fields?.identities?.listValue?.values || [];
   // let usage = entry.aspects[`${number}.global.usage`]?.data?.fields || {};
   let documentation = entry.aspects[`${number}.global.overview`]?.data?.fields?.content?.stringValue || 'No Documentation Available';
+  let documentationContentType = entry.aspects[`${number}.global.overview`]?.data?.fields?.contentType?.stringValue;
 
-  if(entryType && entryType == 'data-product') {
+  // Data products and data domains store contacts/overview as plain JSON
+  // (REST lookupEntry), not protobuf Struct values.
+  const isPlainJsonEntry = entryType === 'data-product' || entryType === 'data-domain';
+  if(isPlainJsonEntry) {
     contacts = entry.aspects[`${number}.global.contacts`]?.data?.identities || [];
     console.log("contact DATA - ", contacts);
     documentation = entry.aspects[`${number}.global.overview`]?.data?.content || 'No Documentation Available';
+    documentationContentType = entry.aspects[`${number}.global.overview`]?.data?.contentType;
   }
 
   const finalLabels = passedLabels || entry.labels || entry.entrySource?.labels || {};
@@ -442,7 +448,7 @@ const { date: updateDate, time: updateTime } = getUtcDateTimeParts(passedUpdateT
                                     fontWeight: 400,
                                     lineHeight: "1.6em",
                                 }}
-                                dangerouslySetInnerHTML={{ __html: documentation }}
+                                dangerouslySetInnerHTML={{ __html: renderDocumentation(documentation, documentationContentType) }}
                             />
                         )}
                     </Box>
@@ -621,8 +627,8 @@ const { date: updateDate, time: updateTime } = getUtcDateTimeParts(passedUpdateT
                     }}>
                         {contacts.length > 0 ? (
                             contacts.map((contact: any, index: number) => {
-                                const role = entryType && entryType == 'data-product' ? contact.role : contact.structValue.fields.role.stringValue;
-                                let rawName = entryType && entryType == 'data-product' ? contact.name : contact.structValue.fields.name.stringValue;
+                                const role = isPlainJsonEntry ? contact.role : contact.structValue.fields.role.stringValue;
+                                let rawName = isPlainJsonEntry ? contact.name : contact.structValue.fields.name.stringValue;
                                 const email = rawName.split('<').length > 1 ? rawName.split('<')[1].slice(0, -1) : rawName;
                                 const firstColor = index === 0 ? undefined : getAvatarColor(contacts[0].name || contacts[0].structValue?.fields?.name?.stringValue || '');
                                 
@@ -685,29 +691,37 @@ const { date: updateDate, time: updateTime } = getUtcDateTimeParts(passedUpdateT
                         </Box>
 
                         {/* Location */}
-                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontWeight: 500, fontSize: "14px", color: "#7D7D7D" }}>Location</Typography>
-                            <Box sx={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                backgroundColor: '#F5FEF8',
-                                border: '1px solid #C4E9D8',
-                                borderRadius: '12px',
-                                padding: '0px 8px',
-                                height: '24px',
-                            }}>
-                                <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
-                                <Typography sx={{
-                                    fontFamily: '"Google Sans", sans-serif',
-                                    fontSize: '13px',
-                                    fontWeight: 600,
-                                    color: '#027E4C',
-                                    lineHeight: 'normal',
+                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                            <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontWeight: 500, fontSize: "14px", color: "#7D7D7D", flexShrink: 0 }}>Location</Typography>
+                            <Tooltip title={entry.entrySource?.location || '-'} arrow>
+                                <Box sx={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    backgroundColor: '#F5FEF8',
+                                    border: '1px solid #C4E9D8',
+                                    borderRadius: '12px',
+                                    padding: '0px 8px',
+                                    height: '24px',
+                                    maxWidth: '220px',
+                                    minWidth: 0,
                                 }}>
-                                    {(entry.entrySource?.location || '-')}
-                                </Typography>
-                            </Box>
+                                    <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
+                                    <Typography sx={{
+                                        fontFamily: '"Google Sans", sans-serif',
+                                        fontSize: '13px',
+                                        fontWeight: 600,
+                                        color: '#027E4C',
+                                        lineHeight: 'normal',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                        minWidth: 0,
+                                    }}>
+                                        {(entry.entrySource?.location || '-')}
+                                    </Typography>
+                                </Box>
+                            </Tooltip>
                         </Box>
 
                         {/* Identifiers */}
