@@ -24,6 +24,8 @@ import { normalizeSystemName, getName, extractProjectNumberFromEntryName, resolv
 import { useAppBootstrapStatus } from '../../hooks/useAppBootstrap';
 import { useColumnResize } from '../../hooks/useColumnResize';
 import ResizeHandle from '../Schema/ResizeHandle';
+import { renderDocumentation } from '../../utils/htmlContent';
+import { extractAspectFieldValue } from '../../utils/aspectValueUtils';
 
 /**
  * @file DetailPageOverview.tsx
@@ -225,12 +227,18 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
   const number = entry?.entryType?.split('/')[1] || '';
   const entryTypeStr = entry?.entryType?.toLowerCase() ?? '';
   const isAnnotation = entryTypeStr.startsWith('annotation/');
+  const isDataDomain = entryTypeStr.endsWith('/data-domain');
 
   let schema = <Schema entry={filteredSchemaEntry || entry} sx={{width:"100%", borderTopRightRadius:"0px", borderTopLeftRadius:"0px"}} />;
   const schemaData = entry?.aspects?.[`${number}.global.schema`]?.data?.fields?.fields?.listValue?.values || [];
   let contacts = entry?.aspects?.[`${number}.global.contacts`]?.data?.fields?.identities?.listValue?.values || [];
   let usage = entry?.aspects?.[`${number}.global.usage`]?.data?.fields || {};
-  let documentation = entry?.aspects?.[`${number}.global.overview`]?.data?.fields?.content?.stringValue || 'No Documentation Available';
+  // The overview aspect's `content` arrives either as a protobuf Struct value
+  // (`.fields.content.stringValue`) or, for data domains and data products,
+  // plain JSON (`.content`) - extractAspectFieldValue handles both.
+  const documentation = (extractAspectFieldValue(entry?.aspects, 'overview', 'content') as string | undefined)
+    || 'No Documentation Available';
+  const documentationContentType = extractAspectFieldValue(entry?.aspects, 'overview', 'contentType') as string | undefined;
 
   // Always compute memoized helpers at top-level (avoid conditional hooks)
   const firstRow = React.useMemo(() => {
@@ -728,7 +736,7 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
                                 </Typography>
                             </Box>
                         ) : (
-                            <Box sx={{ fontFamily: '"Google Sans Text", sans-serif', fontSize: "14px", color: "#2D2F35", fontWeight: 400, lineHeight: "1.6em" }} dangerouslySetInnerHTML={{ __html: documentation }} />
+                            <Box sx={{ fontFamily: '"Google Sans Text", sans-serif', fontSize: "14px", color: "#2D2F35", fontWeight: 400, lineHeight: "1.6em" }} dangerouslySetInnerHTML={{ __html: renderDocumentation(documentation, documentationContentType) }} />
                         )}
                     </Box>
                 </Box>
@@ -817,14 +825,16 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
                             <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontWeight: 500, fontSize: "14px", color: "#1F1F1F", justifySelf: isAnnotation ? "end" : undefined }}>{normalizeSystemName(entry.entrySource?.system)}</Typography>
                         </Box>
                         {/* Location */}
-                        <Box sx={{ display: isAnnotation ? "contents" : "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontWeight: 500, fontSize: "14px", color: "#7D7D7D" }}>Location</Typography>
-                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#F5FEF8', border: '1px solid #C4E9D8', borderRadius: '12px', padding: '0px 8px', height: '24px', justifySelf: isAnnotation ? "end" : undefined }}>
-                                <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
-                                <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontSize: '13px', fontWeight: 600, color: '#027E4C', lineHeight: 'normal' }}>
-                                    {(entry.entrySource?.location || '-')}
-                                </Typography>
-                            </Box>
+                        <Box sx={{ display: isAnnotation ? "contents" : "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                            <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontWeight: 500, fontSize: "14px", color: "#7D7D7D", flexShrink: 0 }}>Location</Typography>
+                            <Tooltip title={entry.entrySource?.location || '-'} arrow>
+                                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', backgroundColor: '#F5FEF8', border: '1px solid #C4E9D8', borderRadius: '12px', padding: '0px 8px', height: '24px', maxWidth: '220px', minWidth: 0, justifySelf: isAnnotation ? "end" : undefined }}>
+                                    <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
+                                    <Typography sx={{ fontFamily: '"Google Sans", sans-serif', fontSize: '13px', fontWeight: 600, color: '#027E4C', lineHeight: 'normal', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                        {(entry.entrySource?.location || '-')}
+                                    </Typography>
+                                </Box>
+                            </Tooltip>
                         </Box>
                         {/* Parent */}
                         <Box sx={{ display: isAnnotation ? "contents" : "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
@@ -870,8 +880,8 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
                     </Box>
                 </Box>
 
-                {/* Usage Metrics (Hidden for Glossaries/Annotations) */}
-                {!entryTypeStr.startsWith('glossary/') && !isAnnotation && (
+                {/* Usage Metrics (Hidden for Glossaries/Data Domains/Annotations) */}
+                {!entryTypeStr.startsWith('glossary/') && !isDataDomain && !isAnnotation && (
                     <Box sx={{
                         display: "flex", flexDirection: "column", alignItems: "flex-start",
                         padding: "24px", gap: "16px", width: "100%", boxSizing: "border-box",

@@ -243,6 +243,24 @@ vi.mock('../Annotation/PreviewAnnotation', () => ({
 }));
 
 // Mock DataProductAssets
+// The 'linked' Assets variant renders the shared LinkedAssets viewer, which
+// has its own suite; stub it at the boundary.
+vi.mock('../Common/LinkedAssets', () => ({
+  default: ({ linkedAssets, emptyMessage, isLoading, idToken, onAssetPreviewChange }: any) => (
+    <div
+      data-testid="shared-linked-assets"
+      data-count={linkedAssets?.length ?? 0}
+      data-empty-message={emptyMessage}
+      data-loading={String(Boolean(isLoading))}
+      data-token={idToken}
+    >
+      <button data-testid="linked-open-preview" onClick={() => onAssetPreviewChange?.({ name: 'a1' })}>
+        open
+      </button>
+    </div>
+  ),
+}));
+
 vi.mock('./DataProductAssets', () => ({
   default: (props: any) => {
     capturedDataProductAssetsProps = props;
@@ -264,7 +282,7 @@ vi.mock('./DataProductAssets', () => ({
 import AccessGroup from './AccessGroup';
 import Assets from './Assets';
 import Contract from './Contract';
-import DataProducts from './DataProducts';
+import DataProducts, { DataProductCard } from './DataProducts';
 
 describe('DataProducts Components', () => {
   beforeEach(() => {
@@ -651,6 +669,60 @@ describe('DataProducts Components', () => {
         renderAssets();
 
         expect(screen.queryByTestId('data-product-assets')).not.toBeInTheDocument();
+      });
+    });
+
+    // The 'linked' variant (new: used by the Data Domains Linked Assets tab)
+    // swaps the Data Products table for the shared LinkedAssets viewer.
+    describe('variant', () => {
+      beforeEach(() => {
+        mockReduxState = {
+          dataProducts: {
+            dataProductAssets: [],
+            dataProductAssetsStatus: 'succeeded'
+          }
+        };
+      });
+
+      it('defaults to the product variant - no shared viewer', () => {
+        renderAssets();
+        expect(screen.queryByTestId('shared-linked-assets')).not.toBeInTheDocument();
+      });
+
+      it('renders the shared viewer for the linked variant', () => {
+        renderAssets({ variant: 'linked' });
+        expect(screen.getByTestId('shared-linked-assets')).toBeInTheDocument();
+      });
+
+      it('forwards the empty message to the shared viewer', () => {
+        renderAssets({ variant: 'linked', emptyMessage: 'No linked assets found.' });
+        expect(screen.getByTestId('shared-linked-assets'))
+          .toHaveAttribute('data-empty-message', 'No linked assets found.');
+      });
+
+      it('does not render the product empty state in the linked variant', () => {
+        renderAssets({ variant: 'linked', emptyMessage: 'No linked assets found.' });
+        // The message belongs to the shared viewer now, not an Assets-level box.
+        expect(screen.queryByText('No linked assets found.')).not.toBeInTheDocument();
+      });
+
+      it('reports asset previews up through onAssetPreviewChange', () => {
+        const onAssetPreviewChange = vi.fn();
+        renderAssets({ variant: 'linked', onAssetPreviewChange });
+
+        fireEvent.click(screen.getByTestId('linked-open-preview'));
+
+        expect(onAssetPreviewChange).toHaveBeenCalledWith({ name: 'a1' });
+      });
+
+      it('does not throw when the linked variant has no preview handler', () => {
+        renderAssets({ variant: 'linked' });
+        expect(() => fireEvent.click(screen.getByTestId('linked-open-preview'))).not.toThrow();
+      });
+
+      it('fills its height in the linked variant so the viewer scrolls internally', () => {
+        const { container } = renderAssets({ variant: 'linked' });
+        expect(container.firstChild).toHaveStyle({ height: '100%' });
       });
     });
 
@@ -2428,6 +2500,122 @@ describe('DataProducts Components', () => {
         unmount();
         mockDebouncedSearchValue.value = '';
       });
+    });
+  });
+
+  // ============================================
+  // DATAPRODUCTCARD VARIANT (new: used by Data Domains > Linked Data Products)
+  // ============================================
+  describe('DataProductCard variant', () => {
+    const product = {
+      name: 'projects/p/locations/us-central1/dataProducts/sales',
+      displayName: 'Sales',
+      description: 'All sales data',
+      updateTime: '2025-02-01T00:00:00Z',
+      ownerEmails: [],
+      labels: {},
+    } as any;
+
+    const cardOf = (container: HTMLElement) =>
+      container.querySelector('.parent-container') as HTMLElement;
+
+    it('gives the two variants different card styling', () => {
+      const { container: def } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} />
+      );
+      const { container: flat } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} variant="flat" />
+      );
+
+      expect(cardOf(def)).toBeInTheDocument();
+      expect(cardOf(flat)).toBeInTheDocument();
+      expect(cardOf(def).className).not.toBe(cardOf(flat).className);
+    });
+
+    it('renders the flat card at a fixed height with a border', () => {
+      const { container } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} variant="flat" />
+      );
+
+      expect(cardOf(container)).toHaveStyle({
+        height: '197px',
+        border: '1px solid #DADCE0',
+        background: '#FFFFFF',
+      });
+    });
+
+    it('shows the name and description in both variants', () => {
+      const { rerender } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} />
+      );
+      expect(screen.getByText('Sales')).toBeInTheDocument();
+      expect(screen.getByText('All sales data')).toBeInTheDocument();
+
+      rerender(<DataProductCard dataProduct={product} onClick={vi.fn()} variant="flat" />);
+      expect(screen.getByText('Sales')).toBeInTheDocument();
+      expect(screen.getByText('All sales data')).toBeInTheDocument();
+    });
+
+    it('draws a smaller glyph in the flat variant', () => {
+      const { container: def } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} />
+      );
+      expect(def.querySelector('svg')).toHaveAttribute('width', '54');
+
+      const { container: flat } = render(
+        <DataProductCard dataProduct={product} onClick={vi.fn()} variant="flat" />
+      );
+      expect(flat.querySelector('svg')).toHaveAttribute('width', '36');
+    });
+
+    it('shows the location pill and formatted date in the flat variant', () => {
+      render(<DataProductCard dataProduct={product} onClick={vi.fn()} variant="flat" />);
+
+      expect(screen.getByText('us-central1')).toBeInTheDocument();
+    });
+
+    it('truncates a long location value with ellipsis instead of overflowing the pill', () => {
+      const longLocation = 'a-very-long-region-identifier-that-would-otherwise-overflow';
+      const productWithLongLocation = {
+        ...product,
+        name: `projects/p/locations/${longLocation}/dataProducts/sales`,
+      };
+
+      render(<DataProductCard dataProduct={productWithLongLocation} onClick={vi.fn()} variant="flat" />);
+
+      const locationText = screen.getByText(longLocation);
+      expect(locationText).toBeInTheDocument();
+      expect(locationText).toHaveStyle({
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      });
+      const pill = locationText.closest('div');
+      expect(pill).toHaveStyle({ maxWidth: '160px' });
+    });
+
+    it('calls onClick in either variant', () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <DataProductCard dataProduct={product} onClick={onClick} variant="flat" />
+      );
+
+      fireEvent.click(cardOf(container));
+
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders the base64 icon image instead of the glyph when the product has one', () => {
+      // `icon` is raw base64 data, rendered through a data: URI.
+      const withIcon = { ...product, icon: 'iVBORw0KGgo=' };
+      const { container } = render(
+        <DataProductCard dataProduct={withIcon} onClick={vi.fn()} variant="flat" />
+      );
+
+      const img = container.querySelector('img')!;
+      expect(img).toBeInTheDocument();
+      expect(img.getAttribute('src')).toContain('base64,iVBORw0KGgo=');
+      expect(img).toHaveAttribute('alt', 'Sales');
     });
   });
 });

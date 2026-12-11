@@ -11,6 +11,7 @@ import { AUTH_CONFIG } from '../constants/auth';
 import { resetProjects } from '../features/projects/projectsSlice';
 import { resetSelectedDataProduct, resetDataProductsUIState, clearDataProducts } from '../features/dataProducts/dataProductsSlice';
 import { clearDataProductsCache } from '../utils/dataProductsCache';
+import { clearDataDomains } from '../features/dataDomains/dataDomainsSlice';
 import { clearGlossaries } from '../features/glossaries/glossariesSlice';
 import { resetBrowseUIState, clearAspectBrowseCache } from '../features/resources/resourcesSlice';
 import { useAppDispatch, useAppSelector } from '../app/store';
@@ -104,6 +105,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // the next user in this tab never sees it, plus the persisted copy.
     dispatch(clearDataProducts());
     clearDataProductsCache();
+    dispatch(clearDataDomains()); // Same for data domains (list, selection, UI state)
     clearUserState(); // Clear user state from IndexedDB
     clearPersistedState(); // Clear persisted Redux state (search, resources, entry)
     showInfo('You have been signed out.', 3000);

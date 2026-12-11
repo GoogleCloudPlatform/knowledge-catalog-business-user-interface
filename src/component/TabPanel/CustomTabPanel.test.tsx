@@ -520,6 +520,73 @@ describe('CustomTabPanel', () => {
     });
   });
 
+  // The `padding` prop lets a consumer that spaces its own tabs (the Data
+  // Domains panel) drop the default top padding.
+  describe('padding prop', () => {
+    const boxOf = (container: HTMLElement) => container.querySelector('.MuiBox-root')!;
+
+    it('defaults to 20px of top padding', () => {
+      const { container } = render(
+        <CustomTabPanel index={0} value={0}>
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      expect(boxOf(container)).toHaveStyle({ padding: '20px 0px 0px 0px' });
+    });
+
+    it('uses a caller-supplied padding instead', () => {
+      const { container } = render(
+        <CustomTabPanel index={0} value={0} padding="0px">
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      expect(boxOf(container)).toHaveStyle({ padding: '0px' });
+    });
+
+    it('accepts a multi-value padding', () => {
+      const { container } = render(
+        <CustomTabPanel index={0} value={0} padding="8px 16px">
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      expect(boxOf(container)).toHaveStyle({ padding: '8px 16px' });
+    });
+
+    it('keeps the height regardless of padding', () => {
+      const { container } = render(
+        <CustomTabPanel index={0} value={0} padding="0px">
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      expect(boxOf(container)).toHaveStyle({ height: '100%' });
+    });
+
+    it('does not leak padding onto the panel element itself', () => {
+      render(
+        <CustomTabPanel index={0} value={0} padding="0px">
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      // `padding` is consumed by the component, not spread onto the div.
+      expect(screen.getByRole('tabpanel')).not.toHaveAttribute('padding');
+    });
+
+    it('renders nothing when inactive, padding or not', () => {
+      const { container } = render(
+        <CustomTabPanel index={0} value={1} padding="0px">
+          <div>Content</div>
+        </CustomTabPanel>
+      );
+
+      expect(container.querySelector('.MuiBox-root')).toBeNull();
+    });
+  });
+
   describe('Box Component Styling', () => {
     it('renders Box with correct padding when active', () => {
       const { container } = render(

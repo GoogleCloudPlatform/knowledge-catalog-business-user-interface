@@ -391,9 +391,60 @@ describe('DetailPageOverview', () => {
 
   it('renders documentation content', () => {
     renderDetailPageOverview();
-    
+
     expect(screen.getByText('Documentation')).toBeInTheDocument();
     expect(screen.getByText('Test documentation content')).toBeInTheDocument();
+  });
+
+  it('sanitizes the documentation aspect before injecting it as HTML', () => {
+    const entryWithUnsafeDocs = {
+      ...mockEntry,
+      aspects: {
+        ...mockEntry.aspects,
+        '123.global.overview': {
+          data: {
+            fields: {
+              content: {
+                stringValue: '<p>Safe text<script>window.__xss = true;</script></p><img src="x" onerror="window.__xss = true">',
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const { container } = renderDetailPageOverview({ entry: entryWithUnsafeDocs });
+
+    expect(screen.getByText('Safe text')).toBeInTheDocument();
+    expect(container.querySelector('script')).not.toBeInTheDocument();
+    expect(container.querySelector('img')).not.toHaveAttribute('onerror');
+  });
+
+  it('renders a plain-JSON Markdown overview aspect (the Data Domains/Data Products shape)', () => {
+    // Real API shape: data.content is a bare string (no .fields/.stringValue
+    // wrapper), with a sibling contentType field.
+    const entryWithMarkdownDocs = {
+      ...mockEntry,
+      aspects: {
+        ...mockEntry.aspects,
+        '123.global.overview': {
+          data: {
+            content: 'First paragraph.\n\nSecond paragraph.',
+            links: [],
+            contentType: 'MARKDOWN',
+          },
+        },
+      },
+    };
+
+    renderDetailPageOverview({ entry: entryWithMarkdownDocs });
+
+    const firstParagraph = screen.getByText('First paragraph.');
+    expect(firstParagraph).toBeInTheDocument();
+    expect(screen.getByText('Second paragraph.')).toBeInTheDocument();
+    // Blank-line-separated Markdown paragraphs render as separate <p> tags
+    // inside the documentation box, not one run-on block.
+    expect(firstParagraph.parentElement?.querySelectorAll('p')).toHaveLength(2);
   });
 
   it('displays contacts with avatars and roles', () => {
@@ -485,6 +536,31 @@ describe('DetailPageOverview', () => {
     expect(screen.getByText('Info')).toBeInTheDocument();
     expect(screen.getByText('Last Modified')).toBeInTheDocument();
     expect(screen.getByText('Labels')).toBeInTheDocument();
+  });
+
+  it('hides Usage Metrics section for a data domain entry type', () => {
+    const mockDataDomainEntry = {
+      ...mockEntry,
+      entryType: 'projects/655216118709/locations/global/entryTypes/data-domain',
+    };
+    renderDetailPageOverview({ entry: mockDataDomainEntry });
+
+    expect(screen.queryByText('Usage Metrics')).not.toBeInTheDocument();
+    // The rest of the overview still renders for a domain.
+    expect(screen.getByText('Info')).toBeInTheDocument();
+    expect(screen.getByText('Last Modified')).toBeInTheDocument();
+    expect(screen.getByText('Labels')).toBeInTheDocument();
+  });
+
+  it('still shows Usage Metrics for an entry type merely containing "data-domain"', () => {
+    // The check is on the entry type's suffix, not a substring anywhere.
+    const notADomain = {
+      ...mockEntry,
+      entryType: 'projects/123/locations/global/entryTypes/data-domain-table',
+    };
+    renderDetailPageOverview({ entry: notADomain });
+
+    expect(screen.getByText('Usage Metrics')).toBeInTheDocument();
   });
 
   it('hides Usage Metrics section for annotation entry type', () => {
@@ -593,6 +669,26 @@ describe('DetailPageOverview', () => {
     // The Info card shows the formatted "Last Modified" timestamp (updateTime: Jan 2, 2022)
     expect(screen.getByText('Last Modified')).toBeInTheDocument();
     expect(screen.getByText((content) => content.includes('Jan 2, 2022'))).toBeInTheDocument();
+  });
+
+  it('truncates a long Location value with ellipsis instead of overflowing the chip', () => {
+    const longLocation = 'a-very-long-region-identifier-that-would-otherwise-overflow-the-pill';
+    const entryWithLongLocation = {
+      ...mockEntry,
+      entrySource: { ...mockEntry.entrySource, location: longLocation },
+    };
+    renderDetailPageOverview({ entry: entryWithLongLocation });
+
+    const locationText = screen.getByText(longLocation);
+    expect(locationText).toBeInTheDocument();
+    expect(locationText).toHaveStyle({
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    });
+    // The chip itself is width-capped so the ellipsis actually has room to engage.
+    const chip = locationText.closest('div');
+    expect(chip).toHaveStyle({ maxWidth: '220px' });
   });
 
   it('handles contact without email format', () => {

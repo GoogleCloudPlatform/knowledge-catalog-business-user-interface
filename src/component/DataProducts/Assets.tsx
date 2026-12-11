@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import { useSelector } from 'react-redux';
 import DataProductAssets from './DataProductAssets';
+import LinkedAssets from '../Common/LinkedAssets';
 import { useAuth } from '../../auth/AuthProvider';
 import axios from 'axios';
 import { buildFqnSearchQueries, mergeAssetsWithSearchResults, resourceToFqn, type DataProductAsset, type SearchResult } from './dataProductAssetUtils';
@@ -132,14 +133,38 @@ interface AssetsProps {
   entry: any;
   css?: React.CSSProperties; // Optional CSS properties for the button
   onAssetPreviewChange?: (data: any) => void;
+  /**
+   * Optional asset source ({ resource } items) + status. When provided (e.g.
+   * a data domain's linked assets) they replace the data product assets from
+   * the dataProducts slice.
+   */
+  assets?: DataProductAsset[];
+  assetsStatus?: 'idle' | 'loading' | 'succeeded' | 'failed';
+  emptyMessage?: string;
+  /**
+   * Which list to render over the fetched assets. 'linked' uses the shared
+   * LinkedAssets viewer (Glossaries' presentation); 'product' keeps the Data
+   * Products table.
+   */
+  variant?: 'product' | 'linked';
 }
 
 // Tab component
-const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) => {
+const Assets: React.FC<AssetsProps> = ({
+  entry,
+  css,
+  onAssetPreviewChange,
+  assets,
+  assetsStatus,
+  emptyMessage = 'No Data Product Assets found.',
+  variant = 'product',
+}) => {
 
 
     //const dispatch = useDispatch<AppDispatch>();
-    const {dataProductAssets, dataProductAssetsStatus }= useSelector((state: any) => state.dataProducts);
+    const productState = useSelector((state: any) => state.dataProducts);
+    const dataProductAssets = assets ?? productState?.dataProductAssets ?? [];
+    const dataProductAssetsStatus = assets ? (assetsStatus ?? 'succeeded') : productState?.dataProductAssetsStatus;
     const [dataProductsAssetsList, setDataProductsAssetsList] = useState([]);
     const [assetListLoader, setAssetListLoader] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
@@ -255,12 +280,15 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
 
 
   return (
-    <div> 
+    // The linked variant fills its tab so the viewer scrolls internally, the
+    // way the Glossaries Linked Assets tab does.
+    <div style={variant === 'linked' ? { height: '100%' } : undefined}>
       <Paper
-        elevation={0} 
-        sx={{ 
+        elevation={0}
+        sx={{
           flex: 1,
-          borderRadius: '24px', 
+          ...(variant === 'linked' && { height: '100%' }),
+          borderRadius: '24px',
           backgroundColor: 'transparent', 
           border: 'transparent',
           display: 'flex', 
@@ -418,7 +446,7 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                 backgroundColor: 'transparent'
             }}>
                 {
-                    !assetListLoader && (
+                    variant === 'product' && !assetListLoader && (
                         <Box sx={{ padding: '10px 20px', width: '100%', boxSizing: 'border-box' }}>
                             {/* Header skeleton: Filter button + Search bar ONLY */}
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
@@ -451,12 +479,23 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                         </Box>
                     )
                 }
-                {(dataProductAssetsStatus === 'succeeded' || dataProductAssetsStatus === 'failed') && dataProductAssets.length === 0 && assetListLoader && (
+                {variant === 'product' && (dataProductAssetsStatus === 'succeeded' || dataProductAssetsStatus === 'failed') && dataProductAssets.length === 0 && assetListLoader && (
                     <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px', width: '100%', marginTop: '-55px' }}>
-                        <Typography variant="body1" sx={{ color: '#0C1226CC' }}>No Data Product Assets found.</Typography>
+                        <Typography variant="body1" sx={{ color: '#0C1226CC' }}>{emptyMessage}</Typography>
                     </Box>
                 )}
-                {dataProductAssetsStatus === 'succeeded' && dataProductAssets.length > 0 && assetListLoader && (
+                {variant === 'linked' && (
+                    <LinkedAssets
+                        linkedAssets={dataProductsAssetsList || []}
+                        searchTerm={searchTerm}
+                        onSearchTermChange={setSearchTerm}
+                        idToken={id_token || ''}
+                        isLoading={!assetListLoader}
+                        emptyMessage={emptyMessage}
+                        onAssetPreviewChange={(data) => onAssetPreviewChange?.(data)}
+                    />
+                )}
+                {variant === 'product' && dataProductAssetsStatus === 'succeeded' && dataProductAssets.length > 0 && assetListLoader && (
                     // dataProductsAssetsList.map((resource: any, index: number) => {
                     //     console.log("Resource in Data Product Assets:", resource);
                     //     //const isSelected = previewData && previewData.name === resource.dataplexEntry.name;

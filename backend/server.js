@@ -18,6 +18,13 @@ const { default: axios } = require('axios');
 const crypto = require('crypto');
 const { googleAuthMiddleware } = require('./middleware/googleAuth');
 const { parseLocationList, locationFromResourceName, resolveLineageLocations } = require('./lineageLocations');
+const {
+  parseDataDomainName,
+  domainEntryName,
+  splitBindings,
+  domainFromSearchResult,
+  mergeDomains,
+} = require('./dataDomainUtils');
 
 
 class CustomGoogleAuth extends GoogleAuth {
@@ -217,26 +224,45 @@ app.use((req, res, next) => {
 // --- File Path for Local Data ---
 const dataFilePath = path.join(__dirname, 'configData.json');
 
+// gRPC status codes used by the Google Cloud client libraries.
+const GRPC_NOT_FOUND = 5;
+const GRPC_PERMISSION_DENIED = 7;
+
 function checkErrorAndSendResponse(res, error, customMessage) {
     console.error(customMessage, error);
-    if (error?.code === 403 || ((error.message).toLowerCase().includes('permission_denied')) || (error.errors && error.errors[0] && error.errors[0].reason === 'FORBIDDEN')) {
+    const err = error || {};
+    const message = typeof error === 'string' ? error : String(err.message ?? '');
+    const lowerMessage = message.toLowerCase();
+    const reason = err.errors && err.errors[0] && err.errors[0].reason;
+    // Upstream HTTP status of an axios error. Deliberately NOT used to produce a
+    // 401: the frontend logs the user out on any 401 (src/utils/apiInterceptor.ts),
+    // and an upstream 401 (e.g. a service-account credential problem) must not do that.
+    const httpStatus = err.response?.status;
+
+    if (err.code === 403 || err.code === GRPC_PERMISSION_DENIED || httpStatus === 403
+        || lowerMessage.includes('permission_denied') || reason === 'FORBIDDEN') {
       return res.status(403).json({
           error: 'Permission Denied: The service account does not have the necessary permissions to perform this action.',
-          details: error.message
+          details: message
       });
     }
-    else if (error.code === 401 || ((error.message).toLowerCase().includes('unauthorized')) || (error.errors && error.errors[0] && error.errors[0].reason === 'UNAUTHENTICATED')) {
-      return res.status(401).json({ error: 'Unauthorized: Authentication is required and has failed or has not yet been provided.', details: error.message });
+    else if (err.code === 401 || lowerMessage.includes('unauthorized') || reason === 'UNAUTHENTICATED') {
+      return res.status(401).json({ error: 'Unauthorized: Authentication is required and has failed or has not yet been provided.', details: message });
     }
-    else if (error.code === 404 || ((error.message).toLowerCase().includes('notFound'))) {
-      return res.status(404).json({ error: 'Resource Not Found: The specified resource could not be found.', details: error.message });
+    else if (err.code === 404 || err.code === GRPC_NOT_FOUND || httpStatus === 404 || /\bnot[_ ]?found\b/.test(lowerMessage)) {
+      return res.status(404).json({ error: 'Resource Not Found: The specified resource could not be found.', details: message });
     }
-    else if (error.code === 400 || (error.errors && error.errors[0] && error.errors[0].reason === 'badRequest')) {
-      return res.status(400).json({ error: 'Bad Request: The request was invalid or cannot be served.', details: error.message });
+    else if (err.code === 400 || httpStatus === 400 || reason === 'badRequest') {
+      return res.status(400).json({ error: 'Bad Request: The request was invalid or cannot be served.', details: message });
     }
     else{
-      return res.status(500).json({ error: 'An internal server error occurred.', details: error.message });
+      return res.status(500).json({ error: 'An internal server error occurred.', details: message });
     }
+}
+
+/** Send a 400 for a request that failed validation. */
+function sendBadRequest(res, message) {
+  return res.status(400).json({ error: 'Bad Request: The request was invalid or cannot be served.', message, details: message });
 }
 
 
@@ -261,7 +287,7 @@ function checkErrorAndSendResponse(res, error, customMessage) {
 
 app.post('/api/v1/check-permissions', async (req, res) => {
 
-    const { permissions } = req.body;
+    const { permissions } = req.body || {};
     const accessToken = req.headers.authorization?.split(' ')[1];
     const projectId = process.env.GOOGLE_CLOUD_PROJECT_ID;
 
@@ -330,7 +356,7 @@ app.post('/api/v1/check-permissions', async (req, res) => {
  * }
  */
 app.post('/api/v1/search', async (req, res) => {
-  const { query, pageSize, pageToken, orderBy } = req.body;
+  const { query, pageSize, pageToken, orderBy } = req.body || {};
 
   // Validate that a search query was provided
   if (!query) {
@@ -389,12 +415,12 @@ app.post('/api/v1/search', async (req, res) => {
  * }
  */
 app.post('/api/v1/aspects', async (req, res) => {
-  const { entryName } = req.body;
+  const { entryName } = req.body || {};
   const accessToken = req.headers.authorization?.split(' ')[1]; // Expect
 
   // Validate that an entryName was provided
   if (!entryName) {
-    return checkErrorAndSendResponse( res, error, 'Bad Request: An "entryName" field is required in the request body.' );
+    return sendBadRequest(res, 'An "entryName" field is required in the request body.');
   }
 
   try {
@@ -440,11 +466,11 @@ app.post('/api/v1/aspects', async (req, res) => {
  * }
  */
 app.post('/api/v1/batch-entry-aspects', async (req, res) => {
-  const { entryNames } = req.body;
+  const { entryNames } = req.body || {};
   const accessToken = req.headers.authorization?.split(' ')[1]; // Expect
 
   if (!entryNames || !Array.isArray(entryNames)) {
-    return checkErrorAndSendResponse(res, error, 'Bad Request: An "entryNames" field (array of strings) is required.');
+    return sendBadRequest(res, 'An "entryNames" field (array of strings) is required.');
   }
 
   try {
@@ -480,12 +506,12 @@ app.post('/api/v1/batch-entry-aspects', async (req, res) => {
 });
 
 app.post('/api/v1/batch-aspects', async (req, res) => {
-    const { entryNames } = req.body;
+    const { entryNames } = req.body || {};
     const accessToken = req.headers.authorization?.split(' ')[1]; // Expect
 
     // Validate that entryNames is provided and is an array
     if (!entryNames || !Array.isArray(entryNames)) {
-        return checkErrorAndSendResponse(res, error, 'Bad Request: An "entryNames" field (array of strings) is required.' );
+        return sendBadRequest(res, 'An "entryNames" field (array of strings) is required.');
     }
 
     // if (entryNames.length === 0) {
@@ -648,7 +674,7 @@ app.get('/api/v1/get-entry', async (req, res) => {
     });
 
     if (!entryName) {
-        return  checkErrorAndSendResponse(res, error, 'Entry name is required');
+        return sendBadRequest(res, 'Entry name is required');
     }
 
     // The getEntry method returns an entry.
@@ -701,6 +727,9 @@ app.get('/api/v1/check-entry-access', async (req, res) => {
  */
 app.get('/api/v1/get-entry-by-fqn', async (req, res) => {
   try {
+    if (!req.query.fqn) {
+      return sendBadRequest(res, 'An "fqn" query parameter is required.');
+    }
 
     let query  = `fully_qualified_name=${req.query.fqn}`;
 
@@ -736,7 +765,10 @@ app.get('/api/v1/get-entry-by-fqn', async (req, res) => {
     const entryName = response.length > 0 ? response[0].dataplexEntry.name : null ; // Get entryName from query parameters
 
     if (!entryName) {
-        return checkErrorAndSendResponse(res, error, 'FQN is not provided or incorrect' );
+        return res.status(404).json({
+          error: 'Resource Not Found: The specified resource could not be found.',
+          details: `No catalog entry found for fully qualified name "${req.query.fqn}".`,
+        });
     }
 
     // The getEntry method returns an entry.
@@ -763,11 +795,15 @@ app.get('/api/v1/lookup-entry', async (req, res) => {
     });
 
     if (!entryName) {
-        return checkErrorAndSendResponse(res, error, 'Entry name is required');
+        return sendBadRequest(res, 'Entry name is required');
+    }
+    const entryMatch = String(entryName).match(/^(projects\/[^/]+\/locations\/[^/]+)\/entryGroups\/.+/);
+    if (!entryMatch) {
+        return sendBadRequest(res, 'Entry name must be projects/{p}/locations/{l}/entryGroups/{g}/entries/{e}.');
     }
 
-    // The getEntry method returns an entry.
-    const [entry] = await dataplexClientv1.lookupEntry({ name: entryName, view: protos.google.cloud.dataplex.v1.EntryView.ALL });
+    // lookupEntry takes the location (`name`) and the full entry name (`entry`) separately.
+    const [entry] = await dataplexClientv1.lookupEntry({ name: entryMatch[1], entry: entryName, view: protos.google.cloud.dataplex.v1.EntryView.ALL });
 
     res.json(entry);
 
@@ -1064,7 +1100,7 @@ app.get('/api/v1/data-products', async (req, res) => {
           return products.map((p) => {
             const segment = (p?.name || '').split('/')[1] || '';
             let projectNumber = identity?.projectNumber || (isProjectNumber(segment) ? segment : null);
-            let projectId = identity?.projectId || (!isProjectNumber(pid) ? pid : (!isProjectNumber(segment) ? segment : null));
+            let projectId = identity?.projectId || (!isProjectNumber(pid) ? pid : (segment && !isProjectNumber(segment) ? segment : null));
             // The request id + response number is itself a free mapping.
             if (projectId && projectNumber) rememberProjectIdentity({ projectId, projectNumber, displayName: identity?.displayName || projectId });
             return { ...p, projectId, projectNumber };
@@ -1268,6 +1304,251 @@ app.get('/api/v1/data-product-assets', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Data Domains (Knowledge Catalog projects.locations.dataDomains)
+//
+// ListDataDomains does not support the `locations/-` aggregate, so the list is
+// built from one catalog search (type=DATA_DOMAIN, finds every domain and its
+// location) followed by a list call only for the (project, location) pairs
+// that actually hold domains.
+// ---------------------------------------------------------------------------
+const DATA_DOMAINS_CACHE_TTL_MS = 60 * 1000;
+const DATA_DOMAIN_PRODUCT_CONCURRENCY = 8;
+
+function dataplexHeaders(bearerToken) {
+  return { Authorization: `Bearer ${bearerToken}`, 'Content-Type': 'application/json' };
+}
+
+/** List every page of a Dataplex list method (bounded). */
+async function listAllPages(url, bearerToken, itemsKey, { pageSize = 100, maxPages = 10 } = {}) {
+  const items = [];
+  let pageToken;
+  let pages = 0;
+  do {
+    const params = { pageSize };
+    if (pageToken) params.pageToken = pageToken;
+    const { data } = await axios.get(url, { params, headers: dataplexHeaders(bearerToken) });
+    (data?.[itemsKey] || []).forEach((i) => items.push(i));
+    pageToken = data?.nextPageToken;
+    pages += 1;
+  } while (pageToken && pages < maxPages);
+  return { items, truncated: Boolean(pageToken) };
+}
+
+/** Resolve the project id (for API paths) and number (for entry names) of a data domain name. */
+async function resolveDomainProject(parsed, accessToken) {
+  if (isProjectNumber(parsed.project)) {
+    const identity = await resolveProjectIdentity(parsed.project, accessToken).catch(() => null);
+    return { projectId: identity?.projectId || parsed.project, projectNumber: parsed.project };
+  }
+  const identity = await resolveProjectIdentity(parsed.project, accessToken).catch(() => null);
+  return { projectId: parsed.project, projectNumber: identity?.projectNumber || parsed.project };
+}
+
+function requireDataDomainParam(req, res) {
+  const { dataDomain } = req.query;
+  const parsed = parseDataDomainName(dataDomain);
+  if (!parsed) {
+    res.status(400).json({ message: 'Bad Request: "dataDomain" must be projects/{p}/locations/{l}/dataDomains/{id}.' });
+    return null;
+  }
+  return parsed;
+}
+
+/**
+ * GET /api/v1/data-domains
+ * Lists data domains visible to the caller, scoped to the admin-configured
+ * projects (configData.json) when set. Response: { dataDomains, truncated }.
+ */
+app.get('/api/v1/data-domains', async (req, res) => {
+  try {
+    const accessToken = req.headers.authorization?.split(' ')[1];
+    const searchProject = process.env.GOOGLE_CLOUD_PROJECT_ID;
+    if (!searchProject) {
+      return res.status(500).json({ message: 'Server Configuration Error: GOOGLE_CLOUD_PROJECT_ID must be set in the .env file.' });
+    }
+    const configuredProjectIds = await readConfiguredProjectIds();
+    let query = '(type=DATA_DOMAIN)';
+    if (configuredProjectIds.length > 0) {
+      query += ` (projectid=(${configuredProjectIds.join('|')}))`;
+    }
+
+    const payload = await cachedPerUser(req, `data-domains:${query}`, DATA_DOMAINS_CACHE_TTL_MS, async (skipCache) => {
+      const bearerToken = await getRequestAccessToken(accessToken);
+
+      // 1. Catalog search: every domain + its location.
+      const url = `https://dataplex.googleapis.com/v1/projects/${searchProject}/locations/global:searchEntries`;
+      const results = [];
+      let pageToken;
+      let pages = 0;
+      do {
+        const body = { query, orderBy: 'relevance', pageSize: 1000 };
+        if (pageToken) body.pageToken = pageToken;
+        const { data } = await axios.post(url, body, { headers: dataplexHeaders(bearerToken) });
+        (data?.results || []).forEach((r) => results.push(r));
+        pageToken = data?.nextPageToken;
+        pages += 1;
+      } while (pageToken && pages < 5);
+      const searchItems = results.map(domainFromSearchResult).filter(Boolean);
+
+      // 2. Authoritative list per (project, location) that holds domains.
+      const pairs = new Map();
+      searchItems.forEach((s) => {
+        const parsed = parseDataDomainName(s.name);
+        const project = s.projectId || parsed.project;
+        pairs.set(`${project}|${parsed.location}`, { project, location: parsed.location });
+      });
+      let listTruncated = false;
+      const listed = await Promise.all([...pairs.values()].map(({ project, location }) =>
+        listAllPages(
+          `https://dataplex.googleapis.com/v1/projects/${project}/locations/${location}/dataDomains`,
+          bearerToken,
+          'dataDomains',
+        )
+          .then((r) => {
+            if (r.truncated) listTruncated = true;
+            return r.items.map((d) => ({ ...d, projectId: project }));
+          })
+          .catch((err) => {
+            console.warn(`Error listing data domains for ${project}/${location}:`, err?.response?.data?.error?.message || err.message);
+            skipCache(); // never cache a partial list
+            return [];
+          })));
+
+      const dataDomains = mergeDomains(searchItems, listed.flat()).map((d) => {
+        const segment = parseDataDomainName(d.name)?.project;
+        return {
+          ...d,
+          projectNumber: isProjectNumber(segment) ? segment : (getCachedProjectIdentity(segment)?.projectNumber || null),
+        };
+      });
+      return { dataDomains, truncated: Boolean(pageToken) || listTruncated };
+    });
+
+    res.json(payload);
+  } catch (error) {
+    console.error('Error listing data domains', error?.response?.data || error);
+    const err = error?.response?.data?.error || error;
+    return checkErrorAndSendResponse(res, err, 'An error occurred while listing data domains.');
+  }
+});
+
+/**
+ * GET /api/v1/data-domain-details?dataDomain=projects/{p}/locations/{l}/dataDomains/{id}
+ * Returns { dataDomain, entry }: the DataDomain resource and its catalog entry
+ * (aspects: overview, contacts, ...).
+ */
+app.get('/api/v1/data-domain-details', async (req, res) => {
+  try {
+    const parsed = requireDataDomainParam(req, res);
+    if (!parsed) return undefined;
+    const accessToken = req.headers.authorization?.split(' ')[1];
+    const { projectId, projectNumber } = await resolveDomainProject(parsed, accessToken);
+    const bearerToken = await getRequestAccessToken(accessToken);
+    const headers = dataplexHeaders(bearerToken);
+    const domainPath = `projects/${projectId}/locations/${parsed.location}/dataDomains/${parsed.dataDomainId}`;
+
+    const [domainResp, entryResp] = await Promise.all([
+      axios.get(`https://dataplex.googleapis.com/v1/${domainPath}`, { headers }),
+      axios.get(`https://dataplex.googleapis.com/v1/projects/${projectId}/locations/${parsed.location}:lookupEntry`, {
+        params: {
+          entry: domainEntryName({ project: projectId, projectNumber, location: parsed.location, dataDomainId: parsed.dataDomainId }),
+          view: 'ALL',
+        },
+        headers,
+      }).catch((err) => {
+        // The entry is optional (catalog indexing can lag); the domain itself is required.
+        console.warn('Data domain entry lookup failed:', err?.response?.data?.error?.message || err.message);
+        return { data: null };
+      }),
+    ]);
+
+    res.json({ dataDomain: { ...domainResp.data, projectId, projectNumber }, entry: entryResp.data });
+  } catch (error) {
+    console.error('Error fetching data domain details', error?.response?.data || error);
+    const err = error?.response?.data?.error || error;
+    return checkErrorAndSendResponse(res, err, 'An error occurred while fetching data domain details.');
+  }
+});
+
+/** Bindings of a domain, split into linked assets and linked data products. */
+async function fetchDomainBindings(parsed, accessToken) {
+  const { projectId } = await resolveDomainProject(parsed, accessToken);
+  const bearerToken = await getRequestAccessToken(accessToken);
+  const { items, truncated } = await listAllPages(
+    `https://dataplex.googleapis.com/v1/projects/${projectId}/locations/${parsed.location}/dataDomains/${parsed.dataDomainId}/bindings`,
+    bearerToken,
+    'dataDomainBindings',
+  );
+  return { ...splitBindings(items), truncated, bearerToken };
+}
+
+/**
+ * GET /api/v1/data-domain-bindings?dataDomain=...
+ * Response: { linkedAssets, linkedDataProducts, truncated }.
+ */
+app.get('/api/v1/data-domain-bindings', async (req, res) => {
+  try {
+    const parsed = requireDataDomainParam(req, res);
+    if (!parsed) return undefined;
+    const accessToken = req.headers.authorization?.split(' ')[1];
+    const { linkedAssets, linkedDataProducts, truncated } = await fetchDomainBindings(parsed, accessToken);
+    res.json({ linkedAssets, linkedDataProducts, truncated });
+  } catch (error) {
+    console.error('Error listing data domain bindings', error?.response?.data || error);
+    const err = error?.response?.data?.error || error;
+    return checkErrorAndSendResponse(res, err, 'An error occurred while listing data domain bindings.');
+  }
+});
+
+/**
+ * GET /api/v1/data-domain-linked-products?dataDomain=...
+ * Resolves the data products bound to a domain. Products the caller cannot
+ * read are returned as { name, error } placeholders instead of failing.
+ * Response: { dataProducts, truncated }.
+ */
+app.get('/api/v1/data-domain-linked-products', async (req, res) => {
+  try {
+    const parsed = requireDataDomainParam(req, res);
+    if (!parsed) return undefined;
+    const accessToken = req.headers.authorization?.split(' ')[1];
+    const { linkedDataProducts, truncated, bearerToken } = await fetchDomainBindings(parsed, accessToken);
+    const names = [...new Set(linkedDataProducts.map((b) => b.dataProduct))];
+
+    const dataProducts = new Array(names.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < names.length) {
+        const i = next++;
+        const name = names[i];
+        const dp = parseDataProductName(name);
+        try {
+          const { data } = await axios.get(`https://dataplex.googleapis.com/v1/${name}`, { headers: dataplexHeaders(bearerToken) });
+          const identity = isProjectNumber(dp.project) ? getCachedProjectIdentity(dp.project) : null;
+          dataProducts[i] = {
+            ...data,
+            projectNumber: isProjectNumber(dp.project) ? dp.project : null,
+            projectId: identity?.projectId || (!isProjectNumber(dp.project) ? dp.project : null),
+          };
+        } catch (err) {
+          const status = err?.response?.status;
+          dataProducts[i] = {
+            name,
+            displayName: dp?.dataProductId || name,
+            error: status === 403 ? 'PERMISSION_DENIED' : status === 404 ? 'NOT_FOUND' : 'UNKNOWN',
+          };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(DATA_DOMAIN_PRODUCT_CONCURRENCY, names.length) }, worker));
+    res.json({ dataProducts, truncated });
+  } catch (error) {
+    console.error('Error resolving data domain linked products', error?.response?.data || error);
+    const err = error?.response?.data?.error || error;
+    return checkErrorAndSendResponse(res, err, 'An error occurred while fetching linked data products.');
+  }
+});
+
 /**
  * GET /api/v1/glossary-children
  * Lists the categories and terms directly under a glossary/category. Proxies
@@ -1433,10 +1714,15 @@ app.get('/api/v1/get-sample-data', async (req, res) => {
     const accessToken = req.headers.authorization?.split(' ')[1]; // Expect
 
     if (!fqn) {
-        return checkErrorAndSendResponse(res, error, 'fqn is required');
+        return sendBadRequest(res, 'An "fqn" query parameter is required.');
+    }
+    // Expected: bigquery:{project}.{dataset}.{table}
+    const fqnBody = String(fqn).split(':')[1];
+    if (!fqnBody || !fqnBody.split('.')[0]) {
+        return sendBadRequest(res, 'fqn must look like "bigquery:project.dataset.table".');
     }
 
-    const projectId = fqn.split(':')[1].split('.')[0];
+    const projectId = fqnBody.split('.')[0];
     let bigquery;
     if (isServiceAccountMode()) {
         // Service account (ADC) — no caller token needed.
@@ -1447,7 +1733,7 @@ app.get('/api/v1/get-sample-data', async (req, res) => {
         bigquery = new BigQuery({ authClient: oauth2Client, projectId });
     }
 
-    const rows = await querySampleFromBigQuery(bigquery, fqn.split(':')[1], 10);
+    const rows = await querySampleFromBigQuery(bigquery, fqnBody, 10);
 
     res.json(rows);
 
@@ -1467,9 +1753,9 @@ app.get('/api/v1/get-sample-data', async (req, res) => {
  * }
  */
 app.post('/api/v1/lineage', async (req, res) => {
-  const { parent, fqn } = req.body;
+  const { parent, fqn } = req.body || {};
 
-  if (!fqn && !parent) {
+  if (!fqn || !parent) {
     return res.status(400).json({ message: 'Bad Request: A "fqn and parent" field is required.' });
   }
 
@@ -1504,7 +1790,6 @@ app.post('/api/v1/lineage', async (req, res) => {
     ]);
 
     const links = [...sourceLinks[0].map(s => s.name), ...targetLinks[0].map(t => t.name)];
-    //let batchData = [];
     let sourceData = sourceLinks[0];
     let targetData = targetLinks[0];
     if(links.length > 0){
@@ -1519,7 +1804,6 @@ app.post('/api/v1/lineage', async (req, res) => {
         ]);
 
         if(batchProcessLinks[0].length > 0){
-            batchData = batchProcessLinks[0];
             const linkToProcessMap = {};
 
             batchProcessLinks[0].forEach(f => {
@@ -1549,9 +1833,9 @@ app.post('/api/v1/lineage', async (req, res) => {
 });
 
 app.post('/api/v1/lineage-downstream', async (req, res) => {
-  const { parent, fqn } = req.body;
+  const { parent, fqn } = req.body || {};
 
-  if (!fqn && !parent) {
+  if (!fqn || !parent) {
     return res.status(400).json({ message: 'Bad Request: A "fqn and parent" field is required.' });
   }
 
@@ -1575,7 +1859,7 @@ app.post('/api/v1/lineage-downstream', async (req, res) => {
       }
     });
 
-    res.json({sourceLinks : sourceLinks[0]});
+    res.json({ sourceLinks });
 
   } catch (error) {
     console.error('Error searching for lineage links:', error);
@@ -1584,9 +1868,9 @@ app.post('/api/v1/lineage-downstream', async (req, res) => {
 });
 
 app.post('/api/v1/lineage-upstream', async (req, res) => {
-  const { parent, fqn } = req.body;
+  const { parent, fqn } = req.body || {};
 
-  if (!fqn && !parent) {
+  if (!fqn || !parent) {
     return res.status(400).json({ message: 'Bad Request: A "fqn and parent" field is required.' });
   }
 
@@ -1610,7 +1894,7 @@ app.post('/api/v1/lineage-upstream', async (req, res) => {
       }
     });
 
-    res.json({targetLinks : targetLinks[0]});//, batchSearchLinkProcesses : batchProcessLinks});
+    res.json({ targetLinks });//, batchSearchLinkProcesses : batchProcessLinks});
 
   } catch (error) {
     console.error('Error searching for lineage links:', error);
@@ -1619,7 +1903,7 @@ app.post('/api/v1/lineage-upstream', async (req, res) => {
 });
 
 app.post('/api/v1/lineage-processes', async (req, res) => {
-  const { parent } = req.body;
+  const { parent } = req.body || {};
 
   if (!parent) {
     return res.status(400).json({ message: 'Bad Request: A "parent" field is required.' });
@@ -1635,9 +1919,8 @@ app.post('/api/v1/lineage-processes', async (req, res) => {
     });
 
     //const parent = `projects/${projectId}/locations/us`;
-    console.log(`Searching for lineage links targeting resource: ${fqn}`);
+    console.log(`Listing lineage processes for: ${parent}`);
 
-    // The searchLinks method returns an iterable. We'll collect all results.
     const [processes] = await dataplexLineageClientv1.listProcesses({
       parent: parent
     });
@@ -1651,7 +1934,7 @@ app.post('/api/v1/lineage-processes', async (req, res) => {
 });
 
 app.post('/api/v1/get-process-and-job-details', async (req, res) => {
-  const { process } = req.body;
+  const { process } = req.body || {};
 
   if (!process) {
     return res.status(400).json({ message: 'Bad Request: A "process" field is required.' });
@@ -1707,35 +1990,34 @@ app.post('/api/v1/get-process-and-job-details', async (req, res) => {
  * }
  */
 
-async function fetchAllLineage(dataplexLineageClientv1, parent, fqn, type, results = []) {
-  let param={};
-  if(type === 'source'){
-    param={
-      parent: parent,
-      source: {
-        fullyQualifiedName: fqn,
-      }
-    }
-  } else if (type === 'target'){
-    param={
-      parent: parent,
-      target: {
-        fullyQualifiedName: fqn,
-      }
-    }
-  }
+// Hops followed below each first-level link (the API is single-hop). Bounded so
+// a large or cyclic lineage graph can't explode the number of searchLinks calls.
+const COLUMN_LINEAGE_MAX_DEPTH = 5;
+
+/**
+ * Recursively attach `children` (the next-hop links) to a lineage link node.
+ * type 'source' follows links downstream (node.target -> its targets),
+ * type 'target' follows links upstream (node.source -> its sources).
+ * `visited` (per first-level link) stops cycles.
+ */
+async function fetchAllLineage(dataplexLineageClientv1, parent, fqn, type, node = {}, visited = new Set(), depth = 0) {
+  node.children = [];
+  if (!fqn || visited.has(fqn) || depth >= COLUMN_LINEAGE_MAX_DEPTH) return node;
+  visited.add(fqn);
+
+  const param = type === 'source'
+    ? { parent, source: { fullyQualifiedName: fqn } }
+    : { parent, target: { fullyQualifiedName: fqn } };
   const response = await dataplexLineageClientv1.searchLinks(param);
+  const links = response?.[0] || [];
+  console.log(`Found ${links.length} ${type} links for FQN: ${fqn}`);
 
-  results.children = [];
-  console.log(`Found ${response[0].length} ${type} links for FQN: ${fqn}`);
-
-  for (const child of response[0]) {
-    // Recursively fetch grandchildren
-    console.log(`Fetching lineage for child FQN: ${type === 'source' ? child.target.fullyQualifiedName : child.source.fullyQualifiedName}`);
-    const childWithChildren = await fetchAllLineage(dataplexLineageClientv1, parent, fqn, type, results);
-    results.children.push(childWithChildren);
+  for (const link of links) {
+    const nextFqn = type === 'source' ? link?.target?.fullyQualifiedName : link?.source?.fullyQualifiedName;
+    console.log(`Fetching lineage for child FQN: ${nextFqn}`);
+    node.children.push(await fetchAllLineage(dataplexLineageClientv1, parent, nextFqn, type, { ...link }, visited, depth + 1));
   }
-  return results;
+  return node;
 }
 
 function getAllLinks(node, result = []) {
@@ -1766,38 +2048,27 @@ function getAllFQNs(node, type, result = []) {
 
   if (Array.isArray(node.children)) {
     for (const child of node.children) {
-      getAllFQNs(child, result, type);
+      getAllFQNs(child, type, result);
     }
   }
 
   return result;
 }
 
-function setProcessByValue(node, targetValue, processValueArray, type) {
-  if (!node) return;
-
-  node.process = '';
-
-  if (node.name === targetValue && type == 'source') {
-    node.process = processValueArray[targetValue] || '';
-  }
-  else if (node.name === targetValue && type == 'target') {
-    node.process = processValueArray[targetValue] || '';
-  }
-
+/** Set `process` on a link node and all its descendants from a link-name -> process map. */
+function annotateProcesses(node, linkToProcessMap) {
+  if (!node) return node;
+  node.process = linkToProcessMap[node.name] || '';
   if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      setProcessByValue(child, targetValue, processValueArray, type);
-    }
+    node.children.forEach((child) => annotateProcesses(child, linkToProcessMap));
   }
-
   return node;
 }
 
 app.post('/api/v1/lineage-column-level', async (req, res) => {
-  const { parent, fqn } = req.body;
+  const { parent, fqn } = req.body || {};
 
-  if (!fqn && !parent) {
+  if (!fqn || !parent) {
     return res.status(400).json({ message: 'Bad Request: A "fqn and parent" field is required.' });
   }
 
@@ -1835,11 +2106,10 @@ app.post('/api/v1/lineage-column-level', async (req, res) => {
       source, target
     ]);
 
-    let sourceFQNs = sourceLinks[0].map(s => s.target.fullyQualifiedName);
-    let targetFQNs = targetLinks[0].map(t => t.source.fullyQualifiedName);
-
-    let sourceLineagePromises = sourceFQNs.map(sFQN => fetchAllLineage(dataplexLineageClientv1, parent, sFQN, 'source', sourceLinks[0].filter(s => (s.target.fullyQualifiedName === sFQN))[0]));
-    let targetLineagePromises = targetFQNs.map(tFQN => fetchAllLineage(dataplexLineageClientv1, parent, tFQN, 'target', targetLinks[0].filter(t => (t.source.fullyQualifiedName === tFQN))[0]));
+    // Each first-level link becomes a tree root; `visited` starts with the root
+    // asset so lineage never loops back through it.
+    let sourceLineagePromises = sourceLinks[0].map(link => fetchAllLineage(dataplexLineageClientv1, parent, link.target.fullyQualifiedName, 'source', link, new Set([fqn])));
+    let targetLineagePromises = targetLinks[0].map(link => fetchAllLineage(dataplexLineageClientv1, parent, link.source.fullyQualifiedName, 'target', link, new Set([fqn])));
 
     const [sourceLineageResults, targetLineageResults] = await Promise.all([
       Promise.all(sourceLineagePromises),
@@ -1909,7 +2179,7 @@ app.post('/api/v1/lineage-column-level', async (req, res) => {
         );
 
         const successes = results
-          .filter(r => r.status === 'fulfilled')
+          .filter(r => r.status === 'fulfilled' && r.value)
           .map(r => r.value);
 
         // const failures = results
@@ -1925,27 +2195,11 @@ app.post('/api/v1/lineage-column-level', async (req, res) => {
                     linkToProcessMap[l.link] = f.process;
                 });
             });
-            // Object.keys(linkToProcessMap).forEach((key) => {
-            //     sourceData = setProcessByValue(sourceLineageResults[0], key, linkToProcessMap);
-            //     targetData = setProcessByValue(targetLineageResults[0], key, linkToProcessMap);
-            // })
-            sourceData = sourceLineageResults.map(s => {
-               let sData = {};
-                Object.keys(linkToProcessMap).forEach((key) => {
-                    if(s.name === key)
-                      sData = setProcessByValue(s, key, linkToProcessMap, 'source');
-                })
-                return sData;
-            });
-            
-            targetData = targetLineageResults.map(s => {
-                let tData = {};
-                Object.keys(linkToProcessMap).forEach((key) => {
-                    if(s.name === key)
-                      tData = setProcessByValue(s, key, linkToProcessMap, 'target');
-                })
-                return tData;
-            });
+            sourceData = sourceLineageResults.map(s => annotateProcesses(s, linkToProcessMap));
+            targetData = targetLineageResults.map(s => annotateProcesses(s, linkToProcessMap));
+        } else {
+            sourceData = sourceLineageResults;
+            targetData = targetLineageResults;
         }
 
         if(successes.length > 0){
@@ -1987,6 +2241,14 @@ const DATALINEAGE_BASE = 'https://datalineage.googleapis.com/v1';
 const BIGQUERY_REST_BASE = 'https://bigquery.googleapis.com/bigquery/v2';
 // projects/{p}/locations/{l}[/{collection}/{id}...]
 const LINEAGE_RESOURCE_NAME_RE = /^projects\/[^/\s]+\/locations\/[^/\s]+(\/[A-Za-z]+\/[^/\s]+)*$/;
+/** Valid lineage resource name with no "." / ".." path segments. */
+const isLineageResourceName = (name) => typeof name === 'string' && LINEAGE_RESOURCE_NAME_RE.test(name)
+  && !name.split('/').some((seg) => seg === '.' || seg === '..');
+/** Page size clamped to 1..100 (default when missing / not a positive number). */
+const clampPageSize = (value, fallback) => {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 100) : fallback;
+};
 const LINEAGE_PARENT_RE = /^projects\/[^/\s]+\/locations\/[^/\s]+$/;
 const SAFE_ID_RE = /^[\w.:-]+$/;
 
@@ -2135,7 +2397,7 @@ app.post('/api/v1/data-lineage/search-links', async (req, res) => {
     let pageToken;
     let pages = 0;
     do {
-      const body = { pageSize: Math.min(Number(pageSize) || 100, 100) };
+      const body = { pageSize: clampPageSize(pageSize, 100) };
       if (source?.fullyQualifiedName) body.source = source;
       else body.target = target;
       if (pageToken) body.pageToken = pageToken;
@@ -2186,7 +2448,7 @@ app.post('/api/v1/data-lineage/link-processes', async (req, res) => {
 /** GET /api/v1/data-lineage/process?name=projects/.../processes/... */
 app.get('/api/v1/data-lineage/process', async (req, res) => {
   const { name } = req.query;
-  if (!name || !LINEAGE_RESOURCE_NAME_RE.test(name) || !name.includes('/processes/')) {
+  if (!name || !isLineageResourceName(name) || !name.includes('/processes/')) {
     return res.status(400).json({ error: 'Bad Request: a valid process "name" is required.' });
   }
   try {
@@ -2200,11 +2462,11 @@ app.get('/api/v1/data-lineage/process', async (req, res) => {
 /** GET /api/v1/data-lineage/runs?process=...&pageToken=&pageSize= */
 app.get('/api/v1/data-lineage/runs', async (req, res) => {
   const { process, pageToken, pageSize = 25 } = req.query;
-  if (!process || !LINEAGE_RESOURCE_NAME_RE.test(process) || !process.includes('/processes/')) {
+  if (!process || !isLineageResourceName(process) || !process.includes('/processes/')) {
     return res.status(400).json({ error: 'Bad Request: a valid "process" is required.' });
   }
   try {
-    const params = { pageSize: Math.min(Number(pageSize) || 25, 100) };
+    const params = { pageSize: clampPageSize(pageSize, 25) };
     if (pageToken) params.pageToken = pageToken;
     const data = await lineageRest(req, 'get', `${DATALINEAGE_BASE}/${process}/runs`, { params });
     res.json({ runs: data?.runs || [], nextPageToken: data?.nextPageToken });
@@ -2216,11 +2478,11 @@ app.get('/api/v1/data-lineage/runs', async (req, res) => {
 /** GET /api/v1/data-lineage/lineage-events?run=...&pageToken= */
 app.get('/api/v1/data-lineage/lineage-events', async (req, res) => {
   const { run, pageToken, pageSize = 50 } = req.query;
-  if (!run || !LINEAGE_RESOURCE_NAME_RE.test(run) || !run.includes('/runs/')) {
+  if (!run || !isLineageResourceName(run) || !run.includes('/runs/')) {
     return res.status(400).json({ error: 'Bad Request: a valid "run" is required.' });
   }
   try {
-    const params = { pageSize: Math.min(Number(pageSize) || 50, 100) };
+    const params = { pageSize: clampPageSize(pageSize, 50) };
     if (pageToken) params.pageToken = pageToken;
     const data = await lineageRest(req, 'get', `${DATALINEAGE_BASE}/${run}/lineageEvents`, { params });
     res.json({ lineageEvents: data?.lineageEvents || [], nextPageToken: data?.nextPageToken });
@@ -2332,7 +2594,7 @@ app.get('/api/v1/tag-templates', async (req, res) => {
 });
 
 app.post('/api/v1/get-aspect-detail', async (req, res) => {
-    const { name } = req.body;
+    const { name } = req.body || {};
 
     if (!name) {
         return res.status(400).json({ message: 'Bad Request: A "name" field is required.' });
@@ -2392,10 +2654,19 @@ app.get('/api/v1/app-configs', async (req, res) => {
     };
 
     
-    let projects = aspects = [];
+    let projects = [];
+    let aspects = [];
+    // The admin config is read on its own, so a failure of an unrelated call
+    // below (aspects / projects) can't discard it.
     let configData = {};
+    try {
+      const rawConfig = await fs.readFile(dataFilePath, 'utf8');
+      configData = rawConfig ? JSON.parse(rawConfig) : {};
+    } catch (err) {
+      console.error('Error reading configData.json for app config:', err);
+    }
     try{
-      const [aspectsList, projectList, currentProject, defaultConfigData] = await Promise.all([
+      const [aspectsList, projectList, currentProject] = await Promise.all([
           // Auto-pagination left ON: with it off only the first page was read and
           // nextPageToken was discarded, so the aspect list was silently truncated
           // at a server-chosen boundary - and since the query has no orderBy, which
@@ -2403,12 +2674,11 @@ app.get('/api/v1/app-configs', async (req, res) => {
           dataplexClientv1.searchEntries(request),
           resourceManagerClientv1.searchProjects({pageSize:2000}, { autoPaginate: false}),
           resourceManagerClientv1.getProject({ name: `projects/${projectId}` }),
-          fs.readFile(dataFilePath, 'utf8') || {}
       ]);
       aspects = aspectsList[0] || [];
-      configData = defaultConfigData ? JSON.parse(defaultConfigData) : {};
       let p = projectList[0] ? projectList[0].filter(pr => pr.projectId !== projectId) : [];
-      projects = [ currentProject[0], ...p];
+      // getProject can resolve to [undefined]; never put a hole in the list.
+      projects = [ currentProject?.[0], ...p].filter(Boolean);
     } catch(err){
       console.error('Error listing projects for app config:', err);
     }
@@ -2501,7 +2771,7 @@ app.get('/api/v1/app-configs', async (req, res) => {
 app.post('/api/v1/send-feedback', async (req, res) => {
   
   try {
-    const { message, requesterEmail, projectId, projectAdmin } = req.body;
+    const { message, requesterEmail, projectId, projectAdmin } = req.body || {};
     
     if (!requesterEmail || typeof requesterEmail !== 'string' || requesterEmail.trim() === '') {
       return res.status(400).json({ 
@@ -2786,7 +3056,7 @@ app.get('/api/v1/get-data-scan-jobs', async (req, res) => {
  * A protected endpoint to fetch data quality scan results for a specific Knowledge Catalog entry.
  */
 app.post('/api/v1/entry-data-quality', async (req, res) => {
-    const { name, resourceName, parent } = req.body;
+    const { name, resourceName, parent } = req.body || {};
 
     if (!name) {
         return res.status(400).json({ message: 'Bad Request: An "resourceName" field is required.' });
@@ -2813,7 +3083,7 @@ app.post('/api/v1/entry-data-quality', async (req, res) => {
         const [scans] = await dataplexDataScanClientv1.listDataScans({ parent });
         //console.log(`Data quality scans`, scans);
 
-        const matchingScan = scans.filter(scan => (scan.data.resource === name && scan.type === 'DATA_QUALITY') );
+        const matchingScan = scans.filter(scan => (scan?.data?.resource === name && scan.type === 'DATA_QUALITY'));
         //console.log(`Data quality scan matching resource: ${resourceName}`, matchingScan);
 
         // if (!matchingScan) {
@@ -2888,10 +3158,13 @@ app.get('/api/v1/get-data-scan', async (req, res) => {
  * A protected endpoint to fetch data quality scan results for a specific Knowledge Catalog entry.
  */
 app.post('/api/v1/get-jobs-scan', async (req, res) => {
-    const { jobs } = req.body;
+    // The scan resource name (projects/{p}/locations/{l}/dataScans/{id}); accepted
+    // as `name`, or as `jobs` for backward compatibility with the original contract.
+    const { jobs } = req.body || {};
+    const name = req.body?.name || jobs;
 
-    if (!jobs) {
-        return res.status(400).json({ message: 'Bad Request: An "name" field is required.' });
+    if (!name || typeof name !== 'string') {
+        return res.status(400).json({ message: 'Bad Request: A "name" field is required.' });
     }
 
     try {
@@ -2906,8 +3179,8 @@ app.post('/api/v1/get-jobs-scan', async (req, res) => {
 
         const getScan = dataplexDataScanClientv1.getDataScan({name: name, view:'FULL'});
         const listjobs = dataplexDataScanClientv1.listDataScanJobs({ parent:name });
-        const [scan, jobs] = await Promise.all([getScan, listjobs]);
-        res.json({"scan":scan[0], "jobs": jobs[0] });
+        const [scan, scanJobs] = await Promise.all([getScan, listjobs]);
+        res.json({"scan":scan[0], "jobs": scanJobs[0] });
 
     } catch (error) {
         console.error(`Error fetching data scan for scan ${name}:`, error);
@@ -2921,7 +3194,7 @@ app.post('/api/v1/get-jobs-scan', async (req, res) => {
  * A protected endpoint to fetch jobs for a list of data quality scan IDs.
  */
 app.post('/api/batch-data-quality-scan-jobs', async (req, res) => {
-    const { scanIds } = req.body;
+    const { scanIds } = req.body || {};
 
     if (!scanIds || !Array.isArray(scanIds)) {
         return res.status(400).json({ message: 'Bad Request: A "scanIds" field (array of strings) is required.' });
@@ -2929,6 +3202,13 @@ app.post('/api/batch-data-quality-scan-jobs', async (req, res) => {
 
     if (scanIds.length === 0) {
         return res.json([]);
+    }
+
+    // Scans live in the configured project/location unless the caller overrides them.
+    const projectId = req.body.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID;
+    const location = req.body.location || process.env.GCP_LOCATION;
+    if (!projectId || !location) {
+        return res.status(500).json({ message: 'Server Configuration Error: GOOGLE_CLOUD_PROJECT_ID and GCP_LOCATION must be set in the .env file.' });
     }
 
     try {
@@ -2963,7 +3243,7 @@ app.post('/api/batch-data-quality-scan-jobs', async (req, res) => {
 });
 
 app.post('/api/v1/get-dataset-entries', async (req, res) => {
-    const { parent } = req.body;
+    const { parent } = req.body || {};
 
     if (!parent) {
         return res.status(400).json({ message: 'Bad Request: An "parent" field is required.' });
@@ -2980,14 +3260,9 @@ app.post('/api/v1/get-dataset-entries', async (req, res) => {
 
         //const parent = `projects/${projectId}/locations/${location}/entryGroups/${entryGroupId}`;
         console.log(`Listing entries for parent: ${parent}`);
-        let request = req.body.filter ? {
-                parent:parent,
-                filter: req.body.filter
-            } : {
-            parent: parent
-        }
+        const request = req.body.filter ? { parent, filter: req.body.filter } : { parent };
 
-        const [entries] = await dataplexCatalogClientv1.getEntryGroup({name:parent});
+        const [entries] = await dataplexCatalogClientv1.listEntries(request);
         res.json(entries);
 
     } catch (error) {
@@ -3006,7 +3281,7 @@ app.post('/api/v1/access-request', async (req, res) => {
       assetName, message, requesterEmail, projectId, projectAdmin, 
       isDataProductRequest, accessGroup, 
       projectNumber, locationId, dataProductId 
-    } = req.body;
+    } = req.body || {};
     
     // Validation
     if (!assetName || typeof assetName !== 'string' || assetName.trim() === '') {
@@ -3195,13 +3470,18 @@ app.get('/*\w', (req, res) => {
   res.sendFile(path.join(__dirname, 'dist', 'index.html'), { cacheControl: false, lastModified: false });
 });
 
-// Start the server
-app.listen(PORT, () => {
-    console.log(`Server listening on port ${PORT}`);
-    console.log('API Endpoints:');
-    console.log(`  POST /api/v1/check-permissions`);
-    console.log(`  POST /api/v1/search`);
-    console.log(`  GET /api/health`);
-    console.log(`process.env.GOOGLE_CLOUD_PROJECT_ID: ${process.env.GOOGLE_CLOUD_PROJECT_ID || 'Not set'}`);
-});
+// Start the server (only when run directly, e.g. `node server.js` / `npm start`;
+// tests `require` this module and listen on an ephemeral port themselves).
+if (require.main === module) {
+  app.listen(PORT, () => {
+      console.log(`Server listening on port ${PORT}`);
+      console.log('API Endpoints:');
+      console.log(`  POST /api/v1/check-permissions`);
+      console.log(`  POST /api/v1/search`);
+      console.log(`  GET /api/health`);
+      console.log(`process.env.GOOGLE_CLOUD_PROJECT_ID: ${process.env.GOOGLE_CLOUD_PROJECT_ID || 'Not set'}`);
+  });
+}
+
+module.exports = app;
 
