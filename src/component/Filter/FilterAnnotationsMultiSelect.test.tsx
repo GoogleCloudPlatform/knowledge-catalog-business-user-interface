@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
@@ -39,8 +39,8 @@ const renderWithProvider = (ui: React.ReactElement) => {
 const mockOptions = ['Option A', 'Option B', 'Option C', 'Option D', 'Option E'];
 
 describe('FilterAnnotationsMultiSelect', () => {
-  let mockOnChange: ReturnType<typeof vi.fn>;
-  let mockOnClose: ReturnType<typeof vi.fn>;
+  let mockOnChange: Mock;
+  let mockOnClose: Mock;
 
   beforeEach(() => {
     vi.clearAllMocks();

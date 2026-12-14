@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import DataDomainDetailsPanel from './DataDomainDetailsPanel';
+import { DOMAIN_TABS } from './domainUtils';
 import {
   ensureDataDomainsLoaded,
   getDataDomainDetails,
@@ -124,6 +125,8 @@ const OTHER = 'projects/proj/locations/us/dataDomains/other';
 
 const dataDomain = {
   name: NAME,
+  projectId: 'proj',
+  projectNumber: '999',
   displayName: 'Sales',
   description: 'All sales data',
   parentDataDomain: 'projects/123/locations/us/dataDomains/commerce',
@@ -587,26 +590,46 @@ describe('DataDomainDetailsPanel', () => {
       expect(getDataDomainDetails).toHaveBeenCalledTimes(1);
     });
 
-    it('fetches bindings and linked products once details succeeded', () => {
-      const { rerenderWith } = renderPanel();
+    it('does not fetch linked data on the Overview tab', () => {
+      renderPanel();
+      expect(fetchDataDomainBindings).not.toHaveBeenCalled();
+      expect(fetchDataDomainLinkedProducts).not.toHaveBeenCalled();
+    });
+
+    it('fetches bindings only when Linked Assets is opened, once per domain', () => {
+      const { rerenderWith } = renderPanel(baseState({ detailTabValue: DOMAIN_TABS.LINKED_ASSETS }));
       expect(fetchDataDomainBindings).toHaveBeenCalledTimes(1);
       expect(fetchDataDomainBindings).toHaveBeenCalledWith({ dataDomainId: NAME, id_token: 'tok' });
-      expect(fetchDataDomainLinkedProducts).toHaveBeenCalledTimes(1);
-      expect(fetchDataDomainLinkedProducts).toHaveBeenCalledWith({ dataDomainId: NAME, id_token: 'tok' });
+      expect(fetchDataDomainLinkedProducts).not.toHaveBeenCalled();
       rerenderWith({});
       expect(fetchDataDomainBindings).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetches linked products only when Linked Data Products is opened', () => {
+      renderPanel(baseState({ detailTabValue: DOMAIN_TABS.LINKED_DATA_PRODUCTS }));
       expect(fetchDataDomainLinkedProducts).toHaveBeenCalledTimes(1);
+      expect(fetchDataDomainLinkedProducts).toHaveBeenCalledWith({ dataDomainId: NAME, id_token: 'tok' });
+      expect(fetchDataDomainBindings).not.toHaveBeenCalled();
     });
 
     it('fetches linked data for the new domain after its details load', () => {
       const other = { ...dataDomain, name: OTHER, displayName: 'Other' };
-      const { store, rerenderWith } = renderPanel();
+      const { store, rerenderWith } = renderPanel(baseState({ detailTabValue: DOMAIN_TABS.LINKED_ASSETS }));
       rerenderWith({ dataDomainName: OTHER });
       act(() => { store.dispatch({ type: 'test/set', payload: { selectedDataDomain: { dataDomain: other, entry } } }); });
       expect(fetchDataDomainBindings).toHaveBeenCalledTimes(2);
       expect(fetchDataDomainBindings).toHaveBeenLastCalledWith({ dataDomainId: OTHER, id_token: 'tok' });
-      expect(fetchDataDomainLinkedProducts).toHaveBeenLastCalledWith({ dataDomainId: OTHER, id_token: 'tok' });
       expect(screen.getByText('Other', { selector: 'label' })).toBeInTheDocument();
+    });
+
+    it('tells the user when the linked lists were truncated', () => {
+      renderPanel(baseState({ detailTabValue: DOMAIN_TABS.LINKED_ASSETS, linkedAssetsTruncated: true }));
+      expect(screen.getByTestId('linked-assets-truncated')).toBeInTheDocument();
+    });
+
+    it('shows no truncation notice for a complete list', () => {
+      renderPanel(baseState({ detailTabValue: DOMAIN_TABS.LINKED_DATA_PRODUCTS }));
+      expect(screen.queryByTestId('linked-products-truncated')).not.toBeInTheDocument();
     });
   });
 

@@ -112,6 +112,66 @@ describe('dataDomainsSlice', () => {
     expect(store.getState().dataDomains.linkedAssetsStatus).toBe('failed');
   });
 
+  it('passes the truncated flags through', async () => {
+    mockGet
+      .mockResolvedValueOnce({ data: { linkedAssets: [], linkedDataProducts: [], truncated: true } })
+      .mockResolvedValueOnce({ data: { dataProducts: [], truncated: true } });
+    const store = makeStore();
+    await store.dispatch(fetchDataDomainBindings({ dataDomainId: NAME }));
+    await store.dispatch(fetchDataDomainLinkedProducts({ dataDomainId: NAME }));
+    expect(store.getState().dataDomains.linkedAssetsTruncated).toBe(true);
+    expect(store.getState().dataDomains.linkedDataProductsTruncated).toBe(true);
+  });
+
+  describe('out-of-order responses after a domain switch', () => {
+    const OTHER = 'projects/demo/locations/us-central1/dataDomains/other';
+    const deferred = <T,>() => {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    };
+
+    it('a late details response for the previous domain is ignored', async () => {
+      const slow = deferred<unknown>();
+      mockGet
+        .mockReturnValueOnce(slow.promise)
+        .mockResolvedValueOnce({ data: { dataDomain: { name: OTHER, displayName: 'B' }, entry: null } });
+      const store = makeStore();
+      const a = store.dispatch(getDataDomainDetails({ dataDomainId: NAME }));
+      store.dispatch(resetSelectedDataDomain());
+      await store.dispatch(getDataDomainDetails({ dataDomainId: OTHER }));
+      slow.resolve({ data: { dataDomain: { name: NAME, displayName: 'A' }, entry: null } });
+      await a;
+      expect(store.getState().dataDomains.selectedDataDomain?.dataDomain.name).toBe(OTHER);
+      expect(store.getState().dataDomains.selectedDataDomainStatus).toBe('succeeded');
+    });
+
+    it('a late bindings / linked-products success or failure does not touch the new domain', async () => {
+      const slowBindings = deferred<unknown>();
+      const slowProducts = deferred<unknown>();
+      mockGet
+        .mockReturnValueOnce(slowBindings.promise)
+        .mockReturnValueOnce(slowProducts.promise)
+        .mockResolvedValueOnce({ data: { linkedAssets: [{ name: 'b', resource: 'rb' }], linkedDataProducts: [] } })
+        .mockResolvedValueOnce({ data: { dataProducts: [{ name: 'pb' }] } });
+      const store = makeStore();
+      const a1 = store.dispatch(fetchDataDomainBindings({ dataDomainId: NAME }));
+      const a2 = store.dispatch(fetchDataDomainLinkedProducts({ dataDomainId: NAME }));
+      store.dispatch(resetSelectedDataDomain());
+      await store.dispatch(fetchDataDomainBindings({ dataDomainId: OTHER }));
+      await store.dispatch(fetchDataDomainLinkedProducts({ dataDomainId: OTHER }));
+      slowBindings.resolve({ data: { linkedAssets: [{ name: 'a', resource: 'ra' }], linkedDataProducts: [] } });
+      slowProducts.reject(new Error('late failure'));
+      await Promise.all([a1, a2]);
+      const s = store.getState().dataDomains;
+      expect(s.linkedAssets.map((b) => b.name)).toEqual(['b']);
+      expect(s.linkedAssetsStatus).toBe('succeeded');
+      expect(s.linkedDataProducts.map((p) => p.name)).toEqual(['pb']);
+      expect(s.linkedDataProductsStatus).toBe('succeeded');
+    });
+  });
+
   it('explorer selection reducers and reset', () => {
     let s = reducer(initialState, setDataDomainSelectedId(NAME));
     s = reducer(s, setDataDomainExpandedIds([NAME, 'x']));

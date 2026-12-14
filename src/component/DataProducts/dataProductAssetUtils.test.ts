@@ -118,3 +118,15 @@ describe('mergeAssetsWithSearchResults', () => {
     expect(resourcePath('projects/p')).toBe('projects/p');
   });
 });
+
+describe('fallback description', () => {
+  it('defaults to the data product wording and can be overridden (data domains)', () => {
+    const asset = { resource: '//cloudresourcemanager.googleapis.com/projects/p' };
+    expect(buildFallbackAssetEntry(asset).dataplexEntry?.entrySource?.description).toMatch(/data product/);
+    const row = buildFallbackAssetEntry(asset, 'from the binding');
+    expect(row.dataplexEntry?.entrySource?.description).toBe('from the binding');
+    expect(row.dataplexEntry?.entrySource?.system).toBe('Google Cloud');
+    expect(mergeAssetsWithSearchResults([asset], [], 'from the binding')[0].dataplexEntry?.entrySource?.description)
+      .toBe('from the binding');
+  });
+});

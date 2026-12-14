@@ -22,7 +22,7 @@
     "dotenv": "^17.0.1",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
-    "firebase-admin": "^13.4.0",
+    "firebase-admin": "^14.6.0",
     "google-auth-library": "^10.1.0",
     "googleapis": "^150.0.1",
     "jsonwebtoken": "^9.0.2",

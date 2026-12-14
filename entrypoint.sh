@@ -13,6 +13,8 @@ find $ASSETS_DIR -type f -name "*.js" -print0 | while IFS= read -r -d $'\0' file
   sed -i "s|__VITE_GOOGLE_REDIRECT_URI__|${VITE_GOOGLE_REDIRECT_URI}|g" "$file"
   sed -i "s|__VITE_IS_SERVICE_ACCOUNT__|${VITE_IS_SERVICE_ACCOUNT}|g" "$file"
   sed -i "s|__VITE_FEATURE_REQUEST_ACCESS__|${VITE_FEATURE_REQUEST_ACCESS}|g" "$file"
+  sed -i "s|__VITE_FEATURE_LEGACY_LINEAGE_TAB__|${VITE_FEATURE_LEGACY_LINEAGE_TAB}|g" "$file"
+  sed -i "s|__VITE_FEATURE_DATA_DOMAINS__|${VITE_FEATURE_DATA_DOMAINS}|g" "$file"
 done
 
 # ---------------------------------------------------------------------------
@@ -36,7 +38,8 @@ BUILD_TIME=$(sed -n 's/.*"buildTime":"\([0-9]*\)".*/\1/p' "$DIST_DIR/version.jso
 ENV_HASH=$(printf '%s|' \
   "$VITE_API_URL" "$VITE_API_VERSION" "$VITE_ADMIN_EMAIL" "$VITE_GOOGLE_PROJECT_ID" \
   "$VITE_GOOGLE_CLIENT_ID" "$VITE_GOOGLE_REDIRECT_URI" "$VITE_IS_SERVICE_ACCOUNT" \
-  "$VITE_FEATURE_REQUEST_ACCESS" | sha1sum | cut -c1-12)
+  "$VITE_FEATURE_REQUEST_ACCESS" "$VITE_FEATURE_LEGACY_LINEAGE_TAB" "$VITE_FEATURE_DATA_DOMAINS" \
+  | sha1sum | cut -c1-12)
 DEPLOY_ID="${BUILD_TIME}-${ENV_HASH}"
 
 sed -i "s|__APP_DEPLOY_ID__|${DEPLOY_ID}|g" "$DIST_DIR/index.html"

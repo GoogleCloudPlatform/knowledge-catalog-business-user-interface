@@ -45,9 +45,12 @@ const ALLOWED_STYLE_PROPS = new Set([
  * Deliberately matches only known tag names: the looser `/<\/?[a-z][\s\S]*>/i`
  * used elsewhere in this codebase also matches ordinary text such as
  * `John Doe <john@example.com>`, which would then be parsed as markup and lose
- * the address.
+ * the address. The tag name must be followed by `>`, `/>` or whitespace and an
+ * attribute name - a word boundary is not enough, since `.`, `@` and `-` are
+ * non-word characters and single-letter tags (`a`, `b`, `i`, ...) would then
+ * match `<a@x.com>`, `<b-team@x.com>` or `x<a && b>y`.
  */
-const HTML_TAG = new RegExp(`<\\/?(?:${ALLOWED_TAGS.join('|')})\\b[^>]*>`, 'i');
+const HTML_TAG = new RegExp(`<\\/?(?:${ALLOWED_TAGS.join('|')})(?:\\s+[a-z_:][^>]*|\\s*\\/?)>`, 'i');
 
 export const containsHtml = (value: string): boolean => HTML_TAG.test(value);
 
@@ -60,6 +63,13 @@ const registerHook = () => {
     if (node.tagName === 'A' && node.getAttribute('href')) {
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noopener noreferrer');
+    }
+    if (node.tagName === 'IMG') {
+      // Only http(s) images (no data:/blob: payloads), fetched without
+      // revealing this app's URL to the image host.
+      const src = node.getAttribute('src') || '';
+      if (!/^https?:\/\//i.test(src)) node.removeAttribute('src');
+      node.setAttribute('referrerpolicy', 'no-referrer');
     }
     if (node.hasAttribute?.('style')) {
       // Rebuilt from the allowlist rather than filtered in place: a declaration

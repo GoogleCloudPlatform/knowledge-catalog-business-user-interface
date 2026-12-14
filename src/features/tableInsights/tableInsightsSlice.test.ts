@@ -70,6 +70,11 @@ const createMockInsightJob = (overrides: Partial<InsightJob> = {}): InsightJob =
 describe('tableInsightsSlice', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Fully reset the axios.get mock — clearAllMocks only wipes call history,
+    // not the mockResolvedValueOnce queue. A leftover one-shot response takes
+    // precedence over a later mockImplementation, leaking a resolved call into
+    // tests that rely on a never-resolving mock to observe the pending state.
+    mockAxiosGet.mockReset();
     vi.useFakeTimers();
   });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { containsHtml, sanitizeHtml } from './htmlContent';
+import { containsHtml, renderDocumentation, sanitizeHtml } from './htmlContent';
 
 describe('containsHtml', () => {
   it('detects markup we render', () => {
@@ -22,6 +22,22 @@ describe('containsHtml', () => {
     // The looser /<\/?[a-z][\s\S]*>/i test used elsewhere matches this, which
     // would parse it as a tag and swallow the address.
     expect(containsHtml('John Doe <john@example.com>')).toBe(false);
+  });
+
+  it('does not treat emails or expressions that start with a single-letter tag name as markup', () => {
+    expect(containsHtml('Suman <s.thakur@example.com>')).toBe(false);
+    expect(containsHtml('Alice <a@example.com>')).toBe(false);
+    expect(containsHtml('Bob <b-team@example.com>')).toBe(false);
+    expect(containsHtml('Ivy <i_v@example.com>')).toBe(false);
+    expect(containsHtml('x<a && b>y')).toBe(false);
+  });
+
+  it('still detects tags with attributes, self-closing tags and closing tags', () => {
+    expect(containsHtml('<a href="https://x.test">x</a>')).toBe(true);
+    expect(containsHtml('line<br/>break')).toBe(true);
+    expect(containsHtml('line<br />break')).toBe(true);
+    expect(containsHtml('<p class="c">x')).toBe(true);
+    expect(containsHtml('text</b>')).toBe(true);
   });
 });
 
@@ -138,6 +154,17 @@ describe('sanitizeHtml', () => {
     it('keeps an image with its alt text', () => {
       const out = sanitizeHtml('<img src="https://example.test/a.png" alt="a chart">');
       expect(out).toContain('alt="a chart"');
+      expect(out).toContain('src="https://example.test/a.png"');
+    });
+
+    it('loads images without a referrer', () => {
+      expect(sanitizeHtml('<img src="https://example.test/a.png">')).toContain('referrerpolicy="no-referrer"');
+    });
+
+    it('drops non-http(s) image sources such as data: URIs', () => {
+      const out = sanitizeHtml('<img src="data:image/png;base64,AAAA" alt="x">');
+      expect(out).not.toContain('data:');
+      expect(out).toContain('alt="x"');
     });
 
     it('keeps the text-align and color style properties', () => {
@@ -149,5 +176,34 @@ describe('sanitizeHtml', () => {
     it('leaves a link without an href untouched by the new-tab rule', () => {
       expect(sanitizeHtml('<a>no href</a>')).toBe('<a>no href</a>');
     });
+  });
+});
+
+describe('renderDocumentation', () => {
+  it('renders Markdown when contentType is MARKDOWN (case-insensitive)', () => {
+    const out = renderDocumentation('# Title\n\nSome **bold** text', 'markdown');
+    expect(out).toContain('<h1>Title</h1>');
+    expect(out).toContain('<strong>bold</strong>');
+  });
+
+  it('treats a missing or other contentType as HTML', () => {
+    expect(renderDocumentation('<p>Hi</p>')).toBe('<p>Hi</p>');
+    expect(renderDocumentation('**not markdown**', 'HTML')).toBe('**not markdown**');
+  });
+
+  it('strips javascript: links produced from Markdown', () => {
+    const out = renderDocumentation('[x](javascript:alert(1))', 'MARKDOWN');
+    expect(out).not.toContain('javascript:');
+  });
+
+  it('sanitizes raw HTML embedded in Markdown', () => {
+    const out = renderDocumentation('Hello <img src=x onerror="alert(1)"> <script>alert(2)</script>', 'MARKDOWN');
+    expect(out).not.toContain('onerror');
+    expect(out).not.toContain('<script');
+  });
+
+  it('handles empty and nullish content', () => {
+    expect(renderDocumentation('', 'MARKDOWN')).toBe('');
+    expect(renderDocumentation(undefined as unknown as string)).toBe('');
   });
 });

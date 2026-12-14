@@ -19,6 +19,9 @@ const crypto = require('crypto');
 const { googleAuthMiddleware } = require('./middleware/googleAuth');
 const { parseLocationList, locationFromResourceName, resolveLineageLocations } = require('./lineageLocations');
 const {
+  dataDomainPath,
+  encodePath,
+  canonicalDomainName,
   parseDataDomainName,
   domainEntryName,
   splitBindings,
@@ -258,6 +261,27 @@ function checkErrorAndSendResponse(res, error, customMessage) {
     else{
       return res.status(500).json({ error: 'An internal server error occurred.', details: message });
     }
+}
+
+/**
+ * Error response for a failed upstream (Google REST API) call made with axios.
+ * The Google error payload (`error.response.data.error`) is unwrapped so its
+ * code/message drive the mapping - except an upstream 401: that means Google
+ * rejected the credential this server used (e.g. a service-account problem),
+ * not that the browser session is invalid, and the frontend logs the user out
+ * on any 401 (src/utils/apiInterceptor.ts). It is answered with a 502 instead.
+ */
+function sendUpstreamError(res, error, customMessage) {
+  const apiError = error?.response?.data?.error;
+  const upstreamStatus = error?.response?.status;
+  if (upstreamStatus === 401 || apiError?.code === 401 || apiError?.status === 'UNAUTHENTICATED') {
+    console.error(customMessage, apiError || error);
+    return res.status(502).json({
+      error: 'Bad Gateway: the Google API rejected the credentials used by the server.',
+      details: String(apiError?.message ?? error?.message ?? ''),
+    });
+  }
+  return checkErrorAndSendResponse(res, apiError && typeof apiError === 'object' ? apiError : error, customMessage);
 }
 
 /** Send a 400 for a request that failed validation. */
@@ -1391,23 +1415,35 @@ app.get('/api/v1/data-domains', async (req, res) => {
       } while (pageToken && pages < 5);
       const searchItems = results.map(domainFromSearchResult).filter(Boolean);
 
+      // Project identities (id <-> number) of every project segment seen, so
+      // the same project named by id in one place and by number in another
+      // collapses to one canonical form (the project id, when resolvable).
+      const segments = new Set();
+      searchItems.forEach((s) => {
+        segments.add(parseDataDomainName(s.name).project);
+        const parent = parseDataDomainName(s.parentDataDomain);
+        if (parent) segments.add(parent.project);
+      });
+      let identities = await resolveProjectIdentitiesWithBudget([...segments], accessToken);
+      const canonicalProject = (segment) => identities.get(String(segment))?.projectId || segment;
+
       // 2. Authoritative list per (project, location) that holds domains.
       const pairs = new Map();
       searchItems.forEach((s) => {
         const parsed = parseDataDomainName(s.name);
-        const project = s.projectId || parsed.project;
+        const project = canonicalProject(parsed.project);
         pairs.set(`${project}|${parsed.location}`, { project, location: parsed.location });
       });
       let listTruncated = false;
       const listed = await Promise.all([...pairs.values()].map(({ project, location }) =>
         listAllPages(
-          `https://dataplex.googleapis.com/v1/projects/${project}/locations/${location}/dataDomains`,
+          `https://dataplex.googleapis.com/v1/${encodePath('projects', project, 'locations', location, 'dataDomains')}`,
           bearerToken,
           'dataDomains',
         )
           .then((r) => {
             if (r.truncated) listTruncated = true;
-            return r.items.map((d) => ({ ...d, projectId: project }));
+            return r.items.filter((d) => parseDataDomainName(d.name));
           })
           .catch((err) => {
             console.warn(`Error listing data domains for ${project}/${location}:`, err?.response?.data?.error?.message || err.message);
@@ -1415,11 +1451,19 @@ app.get('/api/v1/data-domains', async (req, res) => {
             return [];
           })));
 
-      const dataDomains = mergeDomains(searchItems, listed.flat()).map((d) => {
+      // Listed names may introduce project segments not seen in the search.
+      const listedSegments = listed.flat().map((d) => parseDataDomainName(d.name).project);
+      if (listedSegments.some((seg) => !identities.has(String(seg)))) {
+        identities = await resolveProjectIdentitiesWithBudget([...segments, ...listedSegments], accessToken);
+      }
+
+      const dataDomains = mergeDomains(searchItems, listed.flat(), canonicalProject).map((d) => {
         const segment = parseDataDomainName(d.name)?.project;
+        const identity = identities.get(String(segment)) || getCachedProjectIdentity(segment);
         return {
           ...d,
-          projectNumber: isProjectNumber(segment) ? segment : (getCachedProjectIdentity(segment)?.projectNumber || null),
+          projectId: identity?.projectId || (!isProjectNumber(segment) ? segment : null),
+          projectNumber: identity?.projectNumber || (isProjectNumber(segment) ? segment : null),
         };
       });
       return { dataDomains, truncated: Boolean(pageToken) || listTruncated };
@@ -1428,8 +1472,7 @@ app.get('/api/v1/data-domains', async (req, res) => {
     res.json(payload);
   } catch (error) {
     console.error('Error listing data domains', error?.response?.data || error);
-    const err = error?.response?.data?.error || error;
-    return checkErrorAndSendResponse(res, err, 'An error occurred while listing data domains.');
+    return sendUpstreamError(res, error, 'An error occurred while listing data domains.');
   }
 });
 
@@ -1446,11 +1489,11 @@ app.get('/api/v1/data-domain-details', async (req, res) => {
     const { projectId, projectNumber } = await resolveDomainProject(parsed, accessToken);
     const bearerToken = await getRequestAccessToken(accessToken);
     const headers = dataplexHeaders(bearerToken);
-    const domainPath = `projects/${projectId}/locations/${parsed.location}/dataDomains/${parsed.dataDomainId}`;
+    const domainPath = dataDomainPath({ project: projectId, location: parsed.location, dataDomainId: parsed.dataDomainId });
 
     const [domainResp, entryResp] = await Promise.all([
       axios.get(`https://dataplex.googleapis.com/v1/${domainPath}`, { headers }),
-      axios.get(`https://dataplex.googleapis.com/v1/projects/${projectId}/locations/${parsed.location}:lookupEntry`, {
+      axios.get(`https://dataplex.googleapis.com/v1/${encodePath('projects', projectId, 'locations', parsed.location)}:lookupEntry`, {
         params: {
           entry: domainEntryName({ project: projectId, projectNumber, location: parsed.location, dataDomainId: parsed.dataDomainId }),
           view: 'ALL',
@@ -1463,24 +1506,36 @@ app.get('/api/v1/data-domain-details', async (req, res) => {
       }),
     ]);
 
-    res.json({ dataDomain: { ...domainResp.data, projectId, projectNumber }, entry: entryResp.data });
+    // Name the domain by project id, the form GET /api/v1/data-domains uses, so
+    // the client can match the two.
+    const name = canonicalDomainName(domainResp.data?.name, (seg) => (seg === projectNumber ? projectId : seg));
+    res.json({ dataDomain: { ...domainResp.data, ...(name ? { name } : {}), projectId, projectNumber }, entry: entryResp.data });
   } catch (error) {
     console.error('Error fetching data domain details', error?.response?.data || error);
-    const err = error?.response?.data?.error || error;
-    return checkErrorAndSendResponse(res, err, 'An error occurred while fetching data domain details.');
+    return sendUpstreamError(res, error, 'An error occurred while fetching data domain details.');
   }
 });
 
-/** Bindings of a domain, split into linked assets and linked data products. */
-async function fetchDomainBindings(parsed, accessToken) {
+const DATA_DOMAIN_BINDINGS_CACHE_TTL_MS = 60 * 1000;
+
+/**
+ * Bindings of a domain, split into linked assets and linked data products.
+ * Cached per user (short TTL, in-flight de-duplicated) because both the
+ * bindings and the linked-products routes need them for the same domain.
+ */
+async function fetchDomainBindings(req, parsed, accessToken) {
   const { projectId } = await resolveDomainProject(parsed, accessToken);
   const bearerToken = await getRequestAccessToken(accessToken);
-  const { items, truncated } = await listAllPages(
-    `https://dataplex.googleapis.com/v1/projects/${projectId}/locations/${parsed.location}/dataDomains/${parsed.dataDomainId}/bindings`,
-    bearerToken,
-    'dataDomainBindings',
-  );
-  return { ...splitBindings(items), truncated, bearerToken };
+  const path = dataDomainPath({ project: projectId, location: parsed.location, dataDomainId: parsed.dataDomainId });
+  const bindings = await cachedPerUser(req, `data-domain-bindings:${path}`, DATA_DOMAIN_BINDINGS_CACHE_TTL_MS, async () => {
+    const { items, truncated } = await listAllPages(
+      `https://dataplex.googleapis.com/v1/${path}/bindings`,
+      bearerToken,
+      'dataDomainBindings',
+    );
+    return { ...splitBindings(items), truncated };
+  });
+  return { ...bindings, bearerToken };
 }
 
 /**
@@ -1492,12 +1547,11 @@ app.get('/api/v1/data-domain-bindings', async (req, res) => {
     const parsed = requireDataDomainParam(req, res);
     if (!parsed) return undefined;
     const accessToken = req.headers.authorization?.split(' ')[1];
-    const { linkedAssets, linkedDataProducts, truncated } = await fetchDomainBindings(parsed, accessToken);
+    const { linkedAssets, linkedDataProducts, truncated } = await fetchDomainBindings(req, parsed, accessToken);
     res.json({ linkedAssets, linkedDataProducts, truncated });
   } catch (error) {
     console.error('Error listing data domain bindings', error?.response?.data || error);
-    const err = error?.response?.data?.error || error;
-    return checkErrorAndSendResponse(res, err, 'An error occurred while listing data domain bindings.');
+    return sendUpstreamError(res, error, 'An error occurred while listing data domain bindings.');
   }
 });
 
@@ -1512,7 +1566,7 @@ app.get('/api/v1/data-domain-linked-products', async (req, res) => {
     const parsed = requireDataDomainParam(req, res);
     if (!parsed) return undefined;
     const accessToken = req.headers.authorization?.split(' ')[1];
-    const { linkedDataProducts, truncated, bearerToken } = await fetchDomainBindings(parsed, accessToken);
+    const { linkedDataProducts, truncated, bearerToken } = await fetchDomainBindings(req, parsed, accessToken);
     const names = [...new Set(linkedDataProducts.map((b) => b.dataProduct))];
 
     const dataProducts = new Array(names.length);
@@ -1523,7 +1577,8 @@ app.get('/api/v1/data-domain-linked-products', async (req, res) => {
         const name = names[i];
         const dp = parseDataProductName(name);
         try {
-          const { data } = await axios.get(`https://dataplex.googleapis.com/v1/${name}`, { headers: dataplexHeaders(bearerToken) });
+          const url = `https://dataplex.googleapis.com/v1/${encodePath('projects', dp.project, 'locations', dp.location, 'dataProducts', dp.dataProductId)}`;
+          const { data } = await axios.get(url, { headers: dataplexHeaders(bearerToken) });
           const identity = isProjectNumber(dp.project) ? getCachedProjectIdentity(dp.project) : null;
           dataProducts[i] = {
             ...data,
@@ -1544,8 +1599,7 @@ app.get('/api/v1/data-domain-linked-products', async (req, res) => {
     res.json({ dataProducts, truncated });
   } catch (error) {
     console.error('Error resolving data domain linked products', error?.response?.data || error);
-    const err = error?.response?.data?.error || error;
-    return checkErrorAndSendResponse(res, err, 'An error occurred while fetching linked data products.');
+    return sendUpstreamError(res, error, 'An error occurred while fetching linked data products.');
   }
 });
 

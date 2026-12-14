@@ -82,8 +82,21 @@ export interface DataDomainsState {
   selectedDataDomainError: DataDomainsError | string | null;
   linkedAssets: DataDomainBinding[];
   linkedAssetsStatus: Status;
+  /** More bindings exist than the backend page cap returned. */
+  linkedAssetsTruncated: boolean;
   linkedDataProducts: LinkedDataProduct[];
   linkedDataProductsStatus: Status;
+  /** More linked data products exist than the backend page cap returned. */
+  linkedDataProductsTruncated: boolean;
+  /**
+   * requestId of the latest details / bindings / linked-products request. A
+   * response from any other (older) request - e.g. for the domain selected
+   * before a quick switch - is ignored, so it can never overwrite the current
+   * domain's data. Cleared by resetSelectedDataDomain.
+   */
+  detailsRequestId: string | null;
+  bindingsRequestId: string | null;
+  linkedProductsRequestId: string | null;
   detailTabValue: number;
   /** Explorer: selected domain resource name ('' = none). */
   selectedId: string;
@@ -104,8 +117,13 @@ export const initialState: DataDomainsState = {
   selectedDataDomainError: null,
   linkedAssets: [],
   linkedAssetsStatus: 'idle',
+  linkedAssetsTruncated: false,
   linkedDataProducts: [],
   linkedDataProductsStatus: 'idle',
+  linkedDataProductsTruncated: false,
+  detailsRequestId: null,
+  bindingsRequestId: null,
+  linkedProductsRequestId: null,
   detailTabValue: 0,
   selectedId: '',
   expandedIds: [],
@@ -193,7 +211,7 @@ export const getDataDomainDetails = createAsyncThunk<
 });
 
 export const fetchDataDomainBindings = createAsyncThunk<
-  { linkedAssets: DataDomainBinding[]; linkedDataProducts: DataDomainBinding[] },
+  { linkedAssets: DataDomainBinding[]; linkedDataProducts: DataDomainBinding[]; truncated: boolean },
   AuthArgs & { dataDomainId: string },
   { rejectValue: DataDomainsError | string }
 >('dataDomains/fetchDataDomainBindings', async (args, { rejectWithValue }) => {
@@ -205,6 +223,7 @@ export const fetchDataDomainBindings = createAsyncThunk<
     return {
       linkedAssets: response.data?.linkedAssets || [],
       linkedDataProducts: response.data?.linkedDataProducts || [],
+      truncated: Boolean(response.data?.truncated),
     };
   } catch (error) {
     return rejectWithValue(toRejection(error));
@@ -212,7 +231,7 @@ export const fetchDataDomainBindings = createAsyncThunk<
 });
 
 export const fetchDataDomainLinkedProducts = createAsyncThunk<
-  LinkedDataProduct[],
+  { dataProducts: LinkedDataProduct[]; truncated: boolean },
   AuthArgs & { dataDomainId: string },
   { rejectValue: DataDomainsError | string }
 >('dataDomains/fetchDataDomainLinkedProducts', async (args, { rejectWithValue }) => {
@@ -221,7 +240,7 @@ export const fetchDataDomainLinkedProducts = createAsyncThunk<
     const response = await axios.get(URLS.API_URL + URLS.DATA_DOMAIN_LINKED_PRODUCTS, {
       params: { dataDomain: toDataDomainName(args.dataDomainId) },
     });
-    return response.data?.dataProducts || [];
+    return { dataProducts: response.data?.dataProducts || [], truncated: Boolean(response.data?.truncated) };
   } catch (error) {
     return rejectWithValue(toRejection(error));
   }
@@ -252,8 +271,14 @@ const dataDomainsSlice = createSlice({
       state.selectedDataDomainError = null;
       state.linkedAssets = [];
       state.linkedAssetsStatus = 'idle';
+      state.linkedAssetsTruncated = false;
       state.linkedDataProducts = [];
       state.linkedDataProductsStatus = 'idle';
+      state.linkedDataProductsTruncated = false;
+      // Requests still in flight belong to the previous domain: drop their results.
+      state.detailsRequestId = null;
+      state.bindingsRequestId = null;
+      state.linkedProductsRequestId = null;
     },
     /** Drop everything (logout). */
     clearDataDomains() {
@@ -276,39 +301,58 @@ const dataDomainsSlice = createSlice({
         state.status = 'failed';
         state.error = action.payload ?? action.error.message ?? 'Failed to load data domains';
       })
-      .addCase(getDataDomainDetails.pending, (state) => {
+      .addCase(getDataDomainDetails.pending, (state, action) => {
+        state.detailsRequestId = action.meta.requestId;
         state.selectedDataDomainStatus = 'loading';
         state.selectedDataDomainError = null;
       })
       .addCase(getDataDomainDetails.fulfilled, (state, action) => {
+        if (action.meta.requestId !== state.detailsRequestId) return;
+        state.detailsRequestId = null;
         state.selectedDataDomainStatus = 'succeeded';
         state.selectedDataDomain = action.payload;
       })
       .addCase(getDataDomainDetails.rejected, (state, action) => {
+        if (action.meta.requestId !== state.detailsRequestId) return;
+        state.detailsRequestId = null;
         state.selectedDataDomainStatus = 'failed';
         state.selectedDataDomainError = action.payload ?? action.error.message ?? 'Failed to load data domain';
       })
-      .addCase(fetchDataDomainBindings.pending, (state) => {
+      .addCase(fetchDataDomainBindings.pending, (state, action) => {
+        state.bindingsRequestId = action.meta.requestId;
         state.linkedAssetsStatus = 'loading';
       })
       .addCase(fetchDataDomainBindings.fulfilled, (state, action) => {
+        if (action.meta.requestId !== state.bindingsRequestId) return;
+        state.bindingsRequestId = null;
         state.linkedAssetsStatus = 'succeeded';
         state.linkedAssets = action.payload.linkedAssets;
+        state.linkedAssetsTruncated = action.payload.truncated;
       })
-      .addCase(fetchDataDomainBindings.rejected, (state) => {
+      .addCase(fetchDataDomainBindings.rejected, (state, action) => {
+        if (action.meta.requestId !== state.bindingsRequestId) return;
+        state.bindingsRequestId = null;
         state.linkedAssetsStatus = 'failed';
         state.linkedAssets = [];
+        state.linkedAssetsTruncated = false;
       })
-      .addCase(fetchDataDomainLinkedProducts.pending, (state) => {
+      .addCase(fetchDataDomainLinkedProducts.pending, (state, action) => {
+        state.linkedProductsRequestId = action.meta.requestId;
         state.linkedDataProductsStatus = 'loading';
       })
       .addCase(fetchDataDomainLinkedProducts.fulfilled, (state, action) => {
+        if (action.meta.requestId !== state.linkedProductsRequestId) return;
+        state.linkedProductsRequestId = null;
         state.linkedDataProductsStatus = 'succeeded';
-        state.linkedDataProducts = action.payload;
+        state.linkedDataProducts = action.payload.dataProducts;
+        state.linkedDataProductsTruncated = action.payload.truncated;
       })
-      .addCase(fetchDataDomainLinkedProducts.rejected, (state) => {
+      .addCase(fetchDataDomainLinkedProducts.rejected, (state, action) => {
+        if (action.meta.requestId !== state.linkedProductsRequestId) return;
+        state.linkedProductsRequestId = null;
         state.linkedDataProductsStatus = 'failed';
         state.linkedDataProducts = [];
+        state.linkedDataProductsTruncated = false;
       });
   },
 });

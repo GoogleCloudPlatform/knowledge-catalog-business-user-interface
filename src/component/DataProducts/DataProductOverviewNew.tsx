@@ -17,66 +17,6 @@ import { useNotification } from '../../contexts/NotificationContext';
 import { normalizeSystemName, toJsDate } from '../../utils/resourceUtils';
 import { renderDocumentation } from '../../utils/htmlContent';
 
-const StringRenderer = ({ value }:any) => {
-  const isHtml = /<\/?[a-z][\s\S]*>/i.test(value);
-  if (isHtml) {
-    return <div dangerouslySetInnerHTML={{ __html: value }} />;
-  }
-  return <span style={{fontSize:"14px", textTransform:"capitalize", padding:"0px 5px"}}>{value}</span>;
-};
-
-const NumberRenderer = ({ value }:any) => {
-  return <span style={{fontSize:"14px"}}>{value}</span>;
-};
-
-const BooleanRenderer = ({ value }:any) => {
-  return value ?
-    <span style={{fontSize:"14px"}}>TRUE</span> :
-    <span style={{fontSize:"14px"}}>FALSE</span>;
-};
-
-const ListRenderer = ({ values }:any) => {
-  return (<>
-      {values.map((item:any) => (
-            <FieldRenderer field={item} />
-      ))}
-  </>);
-};
-
-const StructRenderer = ({ fields }: any) => {
-  return (
-    <Box style={{paddingTop:"10px"}}>
-      {Object.entries(fields).map(([key, value]) => (
-        <div key={key}>
-            <span style={{fontWeight:"600", fontSize:"12px", textTransform:"capitalize"}}>{key.replace(/_/g, ' ')}:</span>
-            <FieldRenderer field={value} />
-        </div>
-      ))}
-      <br/>
-    </Box>
-  );
-};
-
-const FieldRenderer = ({ field } : any) => {
-  if (!field || !field.kind) {
-    return <span style={{fontSize:"14px"}}>-</span>;
-  }
-
-  switch (field.kind) {
-    case 'stringValue':
-      return <StringRenderer value={field.stringValue} />;
-    case 'numberValue':
-      return <NumberRenderer value={field.numberValue} />;
-    case 'boolValue':
-      return <BooleanRenderer value={field.boolValue} />;
-    case 'listValue':
-      return <ListRenderer values={field.listValue.values} />;
-    case 'structValue':
-      return <StructRenderer fields={field.structValue.fields} />;
-    default:
-      return <span  style={{fontWeight:"500", fontSize:"14px"}}>Unknown kind: {field.kind}</span>;
-  }
-};
 
 const AVATAR_COLORS = [
   { bg: 'linear-gradient(135deg, #1CB5E0 0%, #000851 100%)' }, // Blue hue

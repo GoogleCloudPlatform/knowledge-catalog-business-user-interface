@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 // ============================================================================
@@ -707,9 +707,9 @@ describe('useFavorite', () => {
 // useFullScreenStatus Tests
 // ============================================================================
 describe('useFullScreenStatus', () => {
-  let mockRequestFullscreen: ReturnType<typeof vi.fn>;
-  let mockExitFullscreen: ReturnType<typeof vi.fn>;
-  let mockWebkitRequestFullscreen: ReturnType<typeof vi.fn>;
+  let mockRequestFullscreen: Mock;
+  let mockExitFullscreen: Mock;
+  let mockWebkitRequestFullscreen: Mock;
 
   beforeEach(() => {
     vi.clearAllMocks();

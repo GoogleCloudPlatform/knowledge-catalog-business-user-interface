@@ -224,6 +224,12 @@ const getInitialState = () => ({
 describe("glossariesSlice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Reset the axios mock fns fully — clearAllMocks only wipes call history,
+    // not the mockResolvedValueOnce/mockRejectedValueOnce queues. Without this,
+    // any test that queues more one-shot responses than the thunk consumes
+    // leaks the surplus into the next test, cascading failures.
+    vi.mocked(axios.get).mockReset();
+    vi.mocked(axios.post).mockReset();
   });
 
   afterEach(() => {

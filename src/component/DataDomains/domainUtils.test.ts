@@ -9,6 +9,7 @@ import {
   domainIdOf,
   domainKey,
   domainLocationOf,
+  matchesDomain,
   encodeDomainParam,
   filterDomainTree,
   findDomainNode,
@@ -41,18 +42,26 @@ const mk = (id: string, overrides: Partial<DataDomainItem> = {}): DataDomainItem
 });
 
 describe('domainKey / domainIdOf / domainLocationOf', () => {
-  it('builds location/id ignoring the project segment', () => {
-    expect(domainKey('projects/my-proj/locations/us-central1/dataDomains/acme')).toBe('us-central1/acme');
-    expect(domainKey('projects/12345/locations/us-central1/dataDomains/acme')).toBe('us-central1/acme');
+  it('builds project/location/id', () => {
+    expect(domainKey('projects/my-proj/locations/us-central1/dataDomains/acme')).toBe('my-proj/us-central1/acme');
+    expect(domainKey('projects/12345/locations/us-central1/dataDomains/acme')).toBe('12345/us-central1/acme');
   });
 
   it('handles catalog entry paths and bad input', () => {
-    expect(domainKey('projects/p/locations/global/entryGroups/@dataplex/entries/projects/p/locations/eu/dataDomains/x'))
-      .toBe('eu/x');
+    expect(domainKey('projects/p/locations/global/entryGroups/@dataplex/entries/projects/9/locations/eu/dataDomains/x'))
+      .toBe('9/eu/x');
     expect(domainKey('')).toBe('');
     expect(domainKey(null)).toBe('');
     expect(domainKey('projects/p/locations/l/dataProducts/x')).toBe('');
     expect(domainKey('projects/p/locations/l/dataDomains/')).toBe('');
+  });
+
+  it('matchesDomain accepts the project id or number form', () => {
+    const d = { name: 'projects/my-proj/locations/us/dataDomains/a', projectId: 'my-proj', projectNumber: '42' };
+    expect(matchesDomain(d, 'projects/my-proj/locations/us/dataDomains/a')).toBe(true);
+    expect(matchesDomain(d, 'projects/42/locations/us/dataDomains/a')).toBe(true);
+    expect(matchesDomain(d, 'projects/other/locations/us/dataDomains/a')).toBe(false);
+    expect(matchesDomain(null, 'projects/42/locations/us/dataDomains/a')).toBe(false);
   });
 
   it('extracts id and location', () => {
@@ -472,5 +481,45 @@ describe('domain tree', () => {
 
   it('exposes the shared domain header gradient', () => {
     expect(DOMAIN_HEADER_GRADIENT).toContain('linear-gradient');
+  });
+});
+
+describe('cross-project domains with the same location and id', () => {
+  const inProject = (project: string, number: string, id: string, parent?: string): DataDomainItem => ({
+    name: `projects/${project}/locations/us/dataDomains/${id}`,
+    displayName: `${id}@${project}`,
+    projectId: project,
+    projectNumber: number,
+    parentDataDomain: parent ? `projects/${number}/locations/us/dataDomains/${parent}` : null,
+  });
+
+  it('keeps both domains in the tree', () => {
+    const tree = buildDomainTree([inProject('proj-a', '1', 'finance'), inProject('proj-b', '2', 'finance')]);
+    expect(tree.map((n) => n.domain.displayName).sort()).toEqual(['finance@proj-a', 'finance@proj-b']);
+  });
+
+  it('nests a sub-domain under the parent of its own project (number form)', () => {
+    const tree = buildDomainTree([
+      inProject('proj-a', '1', 'finance'),
+      inProject('proj-b', '2', 'finance'),
+      inProject('proj-b', '2', 'ap', 'finance'),
+    ]);
+    const b = tree.find((n) => n.domain.projectId === 'proj-b');
+    expect(b?.children.map((c) => c.domain.displayName)).toEqual(['ap@proj-b']);
+    expect(tree.find((n) => n.domain.projectId === 'proj-a')?.children).toEqual([]);
+  });
+
+  it('does not nest an orphan under an equally named domain of another project', () => {
+    const tree = buildDomainTree([inProject('proj-a', '1', 'finance'), inProject('proj-b', '2', 'ap', 'finance')]);
+    expect(tree).toHaveLength(2);
+    tree.forEach((n) => expect(n.children).toEqual([]));
+  });
+
+  it('deep links resolve to the right project', () => {
+    const tree = buildDomainTree([inProject('proj-a', '1', 'finance'), inProject('proj-b', '2', 'finance')]);
+    expect(findDomainNode(tree, 'projects/proj-b/locations/us/dataDomains/finance')?.domain.projectId).toBe('proj-b');
+    expect(findDomainNode(tree, 'projects/2/locations/us/dataDomains/finance')?.domain.projectId).toBe('proj-b');
+    // An unknown project form is ambiguous here, so it resolves to nothing.
+    expect(findDomainNode(tree, 'projects/3/locations/us/dataDomains/finance')).toBeUndefined();
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { authMiddleware } from './authMiddleware';
 
 // Mock the authErrorService module
@@ -10,8 +10,8 @@ vi.mock('../services/authErrorService', () => ({
 import { handleAuthenticationError } from '../services/authErrorService';
 
 describe('authMiddleware', () => {
-  let mockNext: ReturnType<typeof vi.fn>;
-  let mockStore: { dispatch: ReturnType<typeof vi.fn>; getState: ReturnType<typeof vi.fn> };
+  let mockNext: Mock;
+  let mockStore: { dispatch: Mock; getState: Mock };
   let middleware: ReturnType<ReturnType<typeof authMiddleware>>;
   let consoleSpy: ReturnType<typeof vi.spyOn>;
 

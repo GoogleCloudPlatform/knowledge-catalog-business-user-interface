@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  canonicalDomainName,
+  dataDomainPath,
   parseDataDomainName,
   parseDataProductName,
   domainEntryName,
@@ -50,7 +52,6 @@ test('splitBindings separates data products from other assets', () => {
 
 test('domainFromSearchResult normalizes a catalog entry', () => {
   const item = domainFromSearchResult({
-    projectId: 'demo',
     dataplexEntry: {
       updateTime: '2026-01-02T00:00:00Z',
       parentEntry: 'projects/demo/locations/eu/entryGroups/@dataplex/entries/projects/1/locations/eu/dataDomains/root',
@@ -66,23 +67,59 @@ test('domainFromSearchResult normalizes a catalog entry', () => {
     updateTime: '2026-01-02T00:00:00Z',
     parentDataDomain: 'projects/1/locations/eu/dataDomains/root',
     location: 'eu',
-    projectId: 'demo',
   });
   assert.equal(domainFromSearchResult({ dataplexEntry: { entrySource: { resource: 'bad' } } }), null);
 });
 
 test('mergeDomains prefers listed records and flags search-only items', () => {
+  const canonical = (seg) => ({ 1: 'demo' }[seg] || seg);
   const merged = mergeDomains(
     [
       { name: 'projects/1/locations/us-central1/dataDomains/acme', displayName: 'S', parentDataDomain: 'projects/1/locations/us-central1/dataDomains/root' },
       { name: 'projects/2/locations/eu/dataDomains/other', displayName: 'Other' },
     ],
     [{ name: D, displayName: 'Listed', contacts: { identities: [] } }],
+    canonical,
   );
   assert.equal(merged.length, 2);
   const acme = merged.find((m) => m.displayName === 'Listed');
   assert.equal(acme.name, D);
   assert.equal(acme.isOutOfScope, false);
-  assert.equal(acme.parentDataDomain, 'projects/1/locations/us-central1/dataDomains/root');
+  assert.equal(acme.parentDataDomain, 'projects/demo/locations/us-central1/dataDomains/root');
   assert.equal(merged.find((m) => m.displayName === 'Other').isOutOfScope, true);
+});
+
+test('mergeDomains keeps equally named domains of different projects apart', () => {
+  const merged = mergeDomains(
+    [],
+    [
+      { name: 'projects/proj-dev/locations/us-central1/dataDomains/finance', displayName: 'Dev' },
+      { name: 'projects/proj-prod/locations/us-central1/dataDomains/finance', displayName: 'Prod' },
+    ],
+  );
+  assert.deepEqual(merged.map((m) => m.displayName).sort(), ['Dev', 'Prod']);
+});
+
+test('canonicalDomainName rewrites only the project segment', () => {
+  assert.equal(canonicalDomainName('projects/1/locations/eu/dataDomains/x', (p) => (p === '1' ? 'demo' : p)), 'projects/demo/locations/eu/dataDomains/x');
+  assert.equal(canonicalDomainName('not-a-name', () => 'demo'), 'not-a-name');
+});
+
+test('resource names reject traversal and URL syntax in any segment', () => {
+  [
+    'projects/../locations/us/dataDomains/a',
+    'projects/p/locations/./dataDomains/a',
+    'projects/p/locations/us/dataDomains/..',
+    'projects/p/locations/us/dataDomains/a?b',
+    'projects/p/locations/us/dataDomains/a#b',
+    'projects/p/locations/us/dataDomains/%2e%2e',
+  ].forEach((n) => assert.equal(parseDataDomainName(n), null, n));
+  assert.equal(parseDataProductName('projects/p/locations/us/dataProducts/..'), null);
+  assert.equal(dataProductNameFromResource('//dataplex.googleapis.com/projects/../locations/us/dataProducts/p'), null);
+  assert.deepEqual(parseDataDomainName('projects/my-proj.x_1/locations/us-central1/dataDomains/d.1'),
+    { project: 'my-proj.x_1', location: 'us-central1', dataDomainId: 'd.1' });
+});
+
+test('dataDomainPath URL-encodes each segment', () => {
+  assert.equal(dataDomainPath({ project: 'p', location: 'us', dataDomainId: 'a b' }), 'projects/p/locations/us/dataDomains/a%20b');
 });

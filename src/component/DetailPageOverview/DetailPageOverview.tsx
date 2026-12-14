@@ -25,7 +25,7 @@ import { useAppBootstrapStatus } from '../../hooks/useAppBootstrap';
 import { useColumnResize } from '../../hooks/useColumnResize';
 import ResizeHandle from '../Schema/ResizeHandle';
 import { renderDocumentation } from '../../utils/htmlContent';
-import { extractAspectFieldValue } from '../../utils/aspectValueUtils';
+import { extractAspectFieldValue, extractContacts } from '../../utils/aspectValueUtils';
 
 /**
  * @file DetailPageOverview.tsx
@@ -60,8 +60,7 @@ import { extractAspectFieldValue } from '../../utils/aspectValueUtils';
  *
  * The component uses several helper components (`Schema`, `TableView`, `Avatar`,
  * `SchemaFilter`, `TableFilter`) and utility functions (`getFormattedDateTimeParts`,
- * `getEntryType`). It also includes a recursive `FieldRenderer` to
- * display various data types (string, number, list, struct) appropriately.
+ * `getEntryType`)..
  * It leverages the `useNotification` hook to provide feedback when identifiers
  * are copied to the clipboard.
  *
@@ -76,70 +75,6 @@ import { extractAspectFieldValue } from '../../utils/aspectValueUtils';
  * @returns {JSX.Element} The rendered React component for the Overview tab.
  */
 
-const StringRenderer = ({ value }:any) => {
-  // Check if the string contains HTML tags
-  const isHtml = /<\/?[a-z][\s\S]*>/i.test(value);
-  if (isHtml) {
-    // If it's HTML, render it directly. CAUTION: This can be a security risk (XSS) if the HTML is from an untrusted source.
-    return <div dangerouslySetInnerHTML={{ __html: value }} />;
-  }
-  return <span style={{fontSize:"14px", textTransform:"capitalize", padding:"0px 5px"}}>{value}</span>;
-};
-
-const NumberRenderer = ({ value }:any) => {
-  return <span style={{fontSize:"14px"}}>{value}</span>;
-};
-
-const BooleanRenderer = ({ value }:any) => {
-  return value ? 
-    <span style={{fontSize:"14px"}}>TRUE</span> : 
-    <span style={{fontSize:"14px"}}>FALSE</span>;
-};
-
-const ListRenderer = ({ values }:any) => {
-  return (<>
-      {values.map((item:any) => (
-            <FieldRenderer field={item} />
-      ))}
-  </>);
-};
-
-const StructRenderer = ({ fields }: any) => {
-  return (
-    <Box style={{paddingTop:"10px"}}>
-      {Object.entries(fields).map(([key, value]) => (
-        <div key={key}>
-            <span style={{fontWeight:"600", fontSize:"12px", textTransform:"capitalize"}}>{key.replace(/_/g, ' ')}:</span>
-            <FieldRenderer field={value} />
-        </div>   
-      ))}
-      <br/>
-    </Box>
-  );
-};
-
-// --- The Main Field Renderer (Component) ---
-
-const FieldRenderer = ({ field } : any) => {
-  if (!field || !field.kind) {
-    return <span style={{fontSize:"14px"}}>-</span>; 
-  }
-
-  switch (field.kind) {
-    case 'stringValue':
-      return <StringRenderer value={field.stringValue} />;
-    case 'numberValue':
-      return <NumberRenderer value={field.numberValue} />;
-    case 'boolValue':
-      return <BooleanRenderer value={field.boolValue} />;
-    case 'listValue':
-      return <ListRenderer values={field.listValue.values} />;
-    case 'structValue':
-      return <StructRenderer fields={field.structValue.fields} />;
-    default:
-      return <span  style={{fontWeight:"500", fontSize:"14px"}}>Unknown kind: {field.kind}</span>;
-  }
-};
 
 const AVATAR_COLORS = [
   { bg: 'linear-gradient(135deg, #1CB5E0 0%, #000851 100%)' }, // Blue hue
@@ -231,7 +166,9 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
 
   let schema = <Schema entry={filteredSchemaEntry || entry} sx={{width:"100%", borderTopRightRadius:"0px", borderTopLeftRadius:"0px"}} />;
   const schemaData = entry?.aspects?.[`${number}.global.schema`]?.data?.fields?.fields?.listValue?.values || [];
-  let contacts = entry?.aspects?.[`${number}.global.contacts`]?.data?.fields?.identities?.listValue?.values || [];
+  // Contacts arrive as a protobuf Struct (gRPC) or, for data domains and data
+  // products fetched over Dataplex REST, plain JSON - extractContacts reads both.
+  const contacts = extractContacts(entry?.aspects);
   let usage = entry?.aspects?.[`${number}.global.usage`]?.data?.fields || {};
   // The overview aspect's `content` arrives either as a protobuf Struct value
   // (`.fields.content.stringValue`) or, for data domains and data products,
@@ -771,11 +708,11 @@ const { date: updateDate, time: updateTime } = getFormattedDateTimeParts(entry?.
                             width: "100%", border: "1px solid #EAEEFA", borderRadius: "7.5px", 
                             padding: "16px", display: "flex", flexDirection: "column", gap: "16px", boxSizing: "border-box"
                         }}>
-                            {contacts.map((contact: any, index: number) => {
-                                const role = contact.structValue?.fields?.role?.stringValue || "Contact";
-                                const rawName = contact.structValue?.fields?.name?.stringValue || "";
+                            {contacts.map((contact, index: number) => {
+                                const role = contact.role || "Contact";
+                                const rawName = contact.name || contact.id;
                                 const email = rawName.split('<').length > 1 ? rawName.split('<')[1].slice(0, -1) : rawName;
-                                const firstColor = index === 0 ? undefined : getAvatarColor(contacts[0].structValue?.fields?.name?.stringValue || '');
+                                const firstColor = index === 0 ? undefined : getAvatarColor(contacts[0].name || contacts[0].id);
                                 
                                 return (
                                     <Box key={`contact-${index}`} sx={{ display: 'flex', alignItems: 'center', gap: "12px" }}>

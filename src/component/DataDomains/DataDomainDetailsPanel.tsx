@@ -17,7 +17,7 @@
  *  2. Linked Assets        - resources bound to the domain.
  *  3. Linked Data Products - data products bound to the domain.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Button, IconButton, Paper, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import {
   KeyboardArrowUp, KeyboardArrowDown, DashboardOutlined, Inventory2Outlined, LinkOutlined, LockOutlined,
@@ -49,7 +49,7 @@ import DataDomainLinkedProducts from './DataDomainLinkedProducts';
 import { GLOSSARY_COLORS } from '../../constants/glossaryIcons';
 import { getDomainIcon } from './domainIcons';
 import {
-  domainKey, domainIdOf, domainLocationOf, formatDomainDate, DOMAIN_TABS, DOMAIN_HEADER_GRADIENT,
+  domainKey, domainIdOf, domainLocationOf, matchesDomain, createDomainResolver, formatDomainDate, DOMAIN_TABS, DOMAIN_HEADER_GRADIENT,
   buildDomainTree, findDomainNode, domainTierOf, toAspectsEntry, type CatalogEntry,
 } from './domainUtils';
 
@@ -190,6 +190,13 @@ const FallbackOverview: React.FC<{ dataDomain: DataDomainItem }> = ({ dataDomain
 
 type RootLike = { dataDomains: DataDomainsState };
 
+/** Shown when the backend stopped paging before reading every binding. */
+const TruncatedNotice = ({ what, testId }: { what: string; testId: string }) => (
+  <Typography data-testid={testId} sx={{ fontSize: '12px', color: '#575757', mb: '8px', flexShrink: 0 }}>
+    {`Showing the first ${what} only: this domain has more than can be listed here.`}
+  </Typography>
+);
+
 export default function DataDomainDetailsPanel({
   dataDomainName,
   headerActions,
@@ -206,14 +213,20 @@ export default function DataDomainDetailsPanel({
     selectedDataDomainError,
     linkedAssets,
     linkedAssetsStatus,
+    linkedAssetsTruncated,
     linkedDataProducts,
     linkedDataProductsStatus,
+    linkedDataProductsTruncated,
   } = useSelector((state: RootLike) => state.dataDomains);
   const tabValue = (useSelector((state: RootLike) => state.dataDomains.detailTabValue) ?? 0) as number;
 
   const currentKey = domainKey(dataDomainName) || null;
-  const selectedKey = selectedDataDomain?.dataDomain?.name ? domainKey(selectedDataDomain.dataDomain.name) : null;
-  const isCurrent = !!currentKey && selectedKey === currentKey;
+  // The loaded domain may name its project by number where the URL uses the id
+  // (or vice versa); matchesDomain accepts either.
+  const isCurrent = !!currentKey && matchesDomain(selectedDataDomain?.dataDomain, dataDomainName);
+  // Identity of the shown domain that does not change between the project id
+  // and project number forms of the same name.
+  const domainIdentity = isCurrent && selectedDataDomain ? domainKey(selectedDataDomain.dataDomain.name) : currentKey;
 
   const [copyLinkSuccess, setCopyLinkSuccess] = useState(false);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -226,7 +239,8 @@ export default function DataDomainDetailsPanel({
   const [loadSeenKey, setLoadSeenKey] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const requestedKeyRef = useRef<string | null>(null);
-  const linkedFetchedKeyRef = useRef<string | null>(null);
+  const assetsFetchedKeyRef = useRef<string | null>(null);
+  const productsFetchedKeyRef = useRef<string | null>(null);
 
   const errorInfo = (selectedDataDomainError && typeof selectedDataDomainError === 'object'
     ? selectedDataDomainError : null) as DataDomainsError | null;
@@ -253,7 +267,7 @@ export default function DataDomainDetailsPanel({
     setIsAssetPreviewOpen(false);
     setDescriptionExpanded(false);
     scrollContainerRef.current?.scrollTo?.({ top: 0 });
-  }, [currentKey]);
+  }, [domainIdentity]);
 
   // Load details when the prop names a domain other than the selected one.
   useEffect(() => {
@@ -266,15 +280,24 @@ export default function DataDomainDetailsPanel({
     dispatch(getDataDomainDetails({ dataDomainId: dataDomainName, id_token }));
   }, [dispatch, currentKey, dataDomainName, id_token, isCurrent, selectedDataDomainStatus]);
 
-  // Linked assets + products, once per domain.
+  // Linked assets / linked data products: loaded lazily, once per domain, when
+  // their tab is opened (the Overview never needs them). Refetched if the
+  // slice was reset since (status back to 'idle').
   useEffect(() => {
     if (selectedDataDomainStatus !== 'succeeded' || !isCurrent || !selectedDataDomain) return;
-    if (linkedFetchedKeyRef.current === currentKey) return;
-    linkedFetchedKeyRef.current = currentKey;
     const dataDomainId = selectedDataDomain.dataDomain.name;
-    dispatch(fetchDataDomainBindings({ dataDomainId, id_token }));
-    dispatch(fetchDataDomainLinkedProducts({ dataDomainId, id_token }));
-  }, [dispatch, selectedDataDomainStatus, isCurrent, selectedDataDomain, currentKey, id_token]);
+    if (tabValue === DOMAIN_TABS.LINKED_ASSETS
+      && (assetsFetchedKeyRef.current !== domainIdentity || linkedAssetsStatus === 'idle')) {
+      assetsFetchedKeyRef.current = domainIdentity;
+      dispatch(fetchDataDomainBindings({ dataDomainId, id_token }));
+    }
+    if (tabValue === DOMAIN_TABS.LINKED_DATA_PRODUCTS
+      && (productsFetchedKeyRef.current !== domainIdentity || linkedDataProductsStatus === 'idle')) {
+      productsFetchedKeyRef.current = domainIdentity;
+      dispatch(fetchDataDomainLinkedProducts({ dataDomainId, id_token }));
+    }
+  }, [dispatch, selectedDataDomainStatus, isCurrent, selectedDataDomain, domainIdentity, id_token, tabValue,
+    linkedAssetsStatus, linkedDataProductsStatus]);
 
   useEffect(() => {
     // Only our own request: a request still in flight for the previous domain
@@ -313,12 +336,8 @@ export default function DataDomainDetailsPanel({
   const aspectsEntry = useMemo(() => toAspectsEntry(entry as CatalogEntry | null), [entry]);
   const aspectCount = aspectsEntry?.aspects ? Object.keys(aspectsEntry.aspects).length : 0;
 
-  const listItemFor = useCallback(
-    (key: string) => (dataDomainsItems ?? []).find((d) => domainKey(d.name) === key),
-    [dataDomainsItems],
-  );
-
-  const listItem = listItemFor(currentKey ?? '');
+  const resolveListItem = useMemo(() => createDomainResolver(dataDomainsItems ?? []), [dataDomainsItems]);
+  const listItem = resolveListItem(dataDomainName);
   // Same tier the sidebar row uses, so the header icon matches it: domain blue,
   // branch sub-domain green, leaf sub-domain amber.
   const tier = useMemo(() => {
@@ -484,13 +503,17 @@ export default function DataDomainDetailsPanel({
               )}
             </CustomTabPanel>
             <CustomTabPanel value={tabValue} index={DOMAIN_TABS.LINKED_ASSETS} padding="0px">
-              <Box sx={{ height: '100%' }}>
+              <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                {linkedAssetsTruncated && linkedAssetsStatus === 'succeeded' && (
+                  <TruncatedNotice testId="linked-assets-truncated" what="linked assets" />
+                )}
                 <Assets
                   entry={assetsEntry}
                   css={{ width: '100%' }}
                   assets={linkedAssetItems}
                   assetsStatus={linkedAssetsStatus}
                   emptyMessage="No linked assets found."
+                  fallbackDescription="Not found in Knowledge Catalog search - showing the details provided by the data domain binding."
                   variant="linked"
                   onAssetPreviewChange={(data) => {
                     setAssetPreviewData(data);
@@ -500,7 +523,10 @@ export default function DataDomainDetailsPanel({
               </Box>
             </CustomTabPanel>
             <CustomTabPanel value={tabValue} index={DOMAIN_TABS.LINKED_DATA_PRODUCTS} padding="0px">
-              <Box sx={{ height: '100%' }}>
+              <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                {linkedDataProductsTruncated && linkedDataProductsStatus === 'succeeded' && (
+                  <TruncatedNotice testId="linked-products-truncated" what="linked data products" />
+                )}
                 <DataDomainLinkedProducts products={linkedDataProducts} status={linkedDataProductsStatus} />
               </Box>
             </CustomTabPanel>

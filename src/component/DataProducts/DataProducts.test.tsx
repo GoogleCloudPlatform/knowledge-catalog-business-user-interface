@@ -815,8 +815,9 @@ describe('DataProducts Components', () => {
 
         // Check the API call was made with correct structure
         const [url, body, config] = mockAxiosPost.mock.calls[0];
-        expect(url).toContain('dataplex.googleapis.com');
-        expect(url).toContain('searchEntries');
+        // Through the backend proxy, so service-account deployments work too.
+        expect(url).toContain('/search-entries');
+        expect(url).not.toContain('dataplex.googleapis.com');
         expect(body).toHaveProperty('query');
         expect(config.headers).toHaveProperty('Authorization', 'Bearer test-token-123');
       });

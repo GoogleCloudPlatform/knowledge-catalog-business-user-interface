@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractAspectFieldValue, normalizeEnumValues } from './aspectValueUtils';
+import { extractAspectFieldValue, extractContacts, normalizeEnumValues } from './aspectValueUtils';
 
 describe('extractAspectFieldValue', () => {
   it('returns undefined for missing/empty aspects', () => {
@@ -92,5 +92,44 @@ describe('normalizeEnumValues', () => {
   it('falls back to .value or .label when .name is absent', () => {
     expect(normalizeEnumValues([{ value: 'HIGH' }])).toEqual(['HIGH']);
     expect(normalizeEnumValues([{ label: 'HIGH' }])).toEqual(['HIGH']);
+  });
+});
+
+describe('extractContacts', () => {
+  it('returns [] when there is no contacts aspect', () => {
+    expect(extractContacts(undefined)).toEqual([]);
+    expect(extractContacts({})).toEqual([]);
+  });
+
+  it('reads protobuf Struct identities', () => {
+    const aspects = {
+      '1.global.contacts': {
+        data: {
+          fields: {
+            identities: {
+              listValue: {
+                values: [
+                  { structValue: { fields: { role: { stringValue: 'Owner' }, name: { stringValue: 'a@x.com' } } } },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(extractContacts(aspects)).toEqual([{ role: 'Owner', name: 'a@x.com', id: '' }]);
+  });
+
+  it('reads plain JSON identities', () => {
+    const aspects = {
+      '1.global.contacts': {
+        data: { identities: [{ role: 'Steward', name: 'B <b@x.com>' }, { role: 'Owner', id: 'c@x.com' }, { role: 'Empty' }] },
+      },
+    };
+    expect(extractContacts(aspects)).toEqual([
+      { role: 'Steward', name: 'B <b@x.com>', id: '' },
+      { role: 'Owner', name: '', id: 'c@x.com' },
+      { role: 'Empty', name: '', id: '' },
+    ]);
   });
 });

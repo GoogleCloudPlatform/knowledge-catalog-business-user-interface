@@ -70,13 +70,18 @@ vi.mock("@dagrejs/dagre", () => {
   return {
     default: {
       graphlib: {
-        Graph: vi.fn().mockImplementation(() => ({
-          setDefaultEdgeLabel: vi.fn().mockReturnThis(),
-          setGraph: mockSetGraph,
-          setNode: mockSetNode,
-          setEdge: mockSetEdge,
-          node: () => ({ x: 100, y: 100, width: 350, height: 200 }),
-        })),
+        // Must be a regular function (not an arrow): the source constructs this
+        // with `new dagre.graphlib.Graph()`, and vitest v5 throws "is not a
+        // constructor" when a mock implementation is a non-constructable arrow.
+        Graph: vi.fn().mockImplementation(function () {
+          return {
+            setDefaultEdgeLabel: vi.fn().mockReturnThis(),
+            setGraph: mockSetGraph,
+            setNode: mockSetNode,
+            setEdge: mockSetEdge,
+            node: () => ({ x: 100, y: 100, width: 350, height: 200 }),
+          };
+        }),
       },
       layout: mockLayout,
     },

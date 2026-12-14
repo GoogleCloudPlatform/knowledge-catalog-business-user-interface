@@ -1295,6 +1295,10 @@ describe('Data products & data domains', () => {
     { name: 'PERMISSION_DENIED message -> 403', err: () => httpError(409, 'PERMISSION_DENIED on thing'), status: 403, error: /^Permission Denied/ },
     { name: 'network error (no response) -> 500', err: () => new Error('socket hang up'), status: 500, error: /^An internal server error/ },
   ];
+  // Data Domain routes never forward an upstream 401 (the client logs out on any 401).
+  const DOMAIN_ERROR_CASES = ERROR_CASES.map((tc) => (tc.name === '401 -> 401'
+    ? { name: 'upstream 401 -> 502 (never 401)', err: tc.err, status: 502, error: /^Bad Gateway/ }
+    : tc));
 
   // -------------------------------------------------------------------------
   describe('GET /api/v1/data-products', () => {
@@ -1818,6 +1822,7 @@ describe('Data products & data domains', () => {
   // -------------------------------------------------------------------------
   describe('GET /api/v1/data-domains', () => {
     it('searches domains, lists each (project, location) once, merges and tags projectNumber', async () => {
+      mockProjects({ a: ['pd-dd-a', '9500001', 'A'] });
       axiosRoutes([
         { method: 'post', url: SEARCH_URL, reply: { results: [
           searchResult('projects/9500001/locations/us-central1/dataDomains/d1', { projectId: 'pd-dd-a', displayName: 'D1 search', parentEntry: 'x/entries/projects/9500001/locations/us-central1/dataDomains/root' }),
@@ -1842,10 +1847,13 @@ describe('Data products & data domains', () => {
       assert.equal(byId.d1.isOutOfScope, false);
       assert.equal(byId.d1.projectId, 'pd-dd-a');
       assert.equal(byId.d1.projectNumber, '9500001');
-      assert.equal(byId.d1.parentDataDomain, 'projects/9500001/locations/us-central1/dataDomains/root');
+      // Names are canonicalized to the project id (the search used the number).
+      assert.equal(byId.d1.name, 'projects/pd-dd-a/locations/us-central1/dataDomains/d1');
+      assert.equal(byId.d1.parentDataDomain, 'projects/pd-dd-a/locations/us-central1/dataDomains/root');
       assert.equal(byId.d1.location, 'us-central1');
       assert.equal(byId.d1b.isOutOfScope, true, 'search-only domain flagged out of scope');
       assert.equal(byId.d1b.projectNumber, '9500001');
+      assert.equal(byId.d1b.projectId, 'pd-dd-a');
       assert.equal(byId.d2.isOutOfScope, false);
       assert.equal(byId.d2.projectId, 'pd-dd-b');
       assert.equal(byId.d2.description, 'two');
@@ -1861,6 +1869,28 @@ describe('Data products & data domains', () => {
         assert.deepEqual(c.params, { pageSize: 100 });
         assert.equal(c.headers.Authorization, `Bearer ${token}`);
       });
+    });
+
+    it('keeps equally named domains of different projects apart', async () => {
+      mockProjects({ a: ['pd-dd-dev', '9500021', 'Dev'], b: ['pd-dd-prod', '9500022', 'Prod'] });
+      axiosRoutes([
+        { method: 'post', url: SEARCH_URL, reply: { results: [
+          searchResult('projects/9500021/locations/us/dataDomains/finance', { displayName: 'Finance dev' }),
+          searchResult('projects/9500022/locations/us/dataDomains/finance', { displayName: 'Finance prod' }),
+        ] } },
+        { method: 'get', url: `${DPX}/projects/pd-dd-dev/locations/us/dataDomains`, reply: { dataDomains: [
+          { name: 'projects/9500021/locations/us/dataDomains/finance', displayName: 'Finance dev' },
+        ] } },
+        { method: 'get', url: `${DPX}/projects/pd-dd-prod/locations/us/dataDomains`, reply: { dataDomains: [
+          { name: 'projects/pd-dd-prod/locations/us/dataDomains/finance', displayName: 'Finance prod' },
+        ] } },
+      ]);
+      const r = await api('GET', '/api/v1/data-domains');
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.dataDomains.map((d) => [d.name, d.displayName, d.isOutOfScope]).sort(), [
+        ['projects/pd-dd-dev/locations/us/dataDomains/finance', 'Finance dev', false],
+        ['projects/pd-dd-prod/locations/us/dataDomains/finance', 'Finance prod', false],
+      ]);
     });
 
     it('tags projectNumber from the identity cache for id-form domain names', async () => {
@@ -1962,7 +1992,7 @@ describe('Data products & data domains', () => {
       } finally { restore(); }
     });
 
-    for (const tc of ERROR_CASES) {
+    for (const tc of DOMAIN_ERROR_CASES) {
       it(`maps search errors: ${tc.name}`, async () => {
         axiosRoutes([{ method: 'post', url: SEARCH_URL, reply: tc.err() }]);
         const r = await api('GET', '/api/v1/data-domains');
@@ -1990,7 +2020,16 @@ describe('Data products & data domains', () => {
   const DOMAIN_ROUTES = ['/api/v1/data-domain-details', '/api/v1/data-domain-bindings', '/api/v1/data-domain-linked-products'];
   describe('dataDomain param validation (details / bindings / linked-products)', () => {
     for (const route of DOMAIN_ROUTES) {
-      for (const dataDomain of [undefined, 'projects/p/locations/l/dataProducts/x', 'projects/p/locations/l/dataDomains/a b']) {
+      for (const dataDomain of [
+        undefined,
+        'projects/p/locations/l/dataProducts/x',
+        'projects/p/locations/l/dataDomains/a b',
+        'projects/../locations/l/dataDomains/a',
+        'projects/p/locations/./dataDomains/a',
+        'projects/p/locations/l/dataDomains/a?x=1',
+        'projects/p/locations/l/dataDomains/a#frag',
+        'projects/p/locations/l/dataDomains/%2e%2e',
+      ]) {
         it(`${route} returns 400 for dataDomain=${dataDomain}`, async () => {
           const r = await api('GET', route, { query: { dataDomain } });
           assert.equal(r.status, 400);
@@ -2076,7 +2115,7 @@ describe('Data products & data domains', () => {
       assert.equal(r.body.entry, null);
     });
 
-    for (const tc of ERROR_CASES) {
+    for (const tc of DOMAIN_ERROR_CASES) {
       it(`maps domain GET errors: ${tc.name}`, async () => {
         mockProjects({});
         axiosRoutes([{ url: ':lookupEntry', reply: {} }, { url: '/dataDomains/', reply: tc.err() }]);
@@ -2136,6 +2175,15 @@ describe('Data products & data domains', () => {
       assert.equal(r.body.truncated, true);
     });
 
+    it('bindings are cached per user and shared with the linked-products route', async () => {
+      axiosRoutes([{ url: '/bindings', reply: { dataDomainBindings: [] } }]);
+      const token = freshToken();
+      const query = { dataDomain: 'projects/pd-ddb-cache/locations/us/dataDomains/dd' };
+      await api('GET', route, { token, query });
+      await api('GET', '/api/v1/data-domain-linked-products', { token, query });
+      assert.equal(axiosCallsTo('/bindings').length, 1);
+    });
+
     it('handles an empty bindings response', async () => {
       axiosRoutes([{ url: '/bindings', reply: {} }]);
       const r = await api('GET', route, { query: { dataDomain: 'projects/pd-ddb-empty/locations/us/dataDomains/dd' } });
@@ -2143,7 +2191,7 @@ describe('Data products & data domains', () => {
       assert.deepEqual(r.body, { linkedAssets: [], linkedDataProducts: [], truncated: false });
     });
 
-    for (const tc of ERROR_CASES) {
+    for (const tc of DOMAIN_ERROR_CASES) {
       it(`maps bindings errors: ${tc.name}`, async () => {
         axiosRoutes([{ url: '/bindings', reply: tc.err() }]);
         const r = await api('GET', route, { query: { dataDomain: 'projects/pd-ddb-err/locations/us/dataDomains/dd' } });
@@ -2229,7 +2277,7 @@ describe('Data products & data domains', () => {
       assert.deepEqual(r.body.dataProducts.map((p) => p.name), names);
     });
 
-    for (const tc of ERROR_CASES) {
+    for (const tc of DOMAIN_ERROR_CASES) {
       it(`maps bindings errors: ${tc.name}`, async () => {
         axiosRoutes([{ url: '/bindings', reply: tc.err() }]);
         const r = await api('GET', route, { query: { dataDomain: 'projects/pd-ddl-err/locations/us/dataDomains/dd' } });

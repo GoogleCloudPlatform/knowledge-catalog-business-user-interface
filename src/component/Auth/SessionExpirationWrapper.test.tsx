@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import SessionExpirationWrapper from './SessionExpirationWrapper';
 
 // Interface for mock functions with captured callback properties
-interface ExtendedMock extends ReturnType<typeof vi.fn> {
+interface ExtendedMock extends Mock {
   _capturedOnSessionExpired?: () => void;
   _capturedOnTokenExpired?: () => void;
   _capturedConfig?: Record<string, unknown>;

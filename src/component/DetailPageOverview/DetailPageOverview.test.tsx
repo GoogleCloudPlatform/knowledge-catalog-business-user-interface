@@ -458,6 +458,32 @@ describe('DetailPageOverview', () => {
     expect(screen.getByText('jane.smith@example.com')).toBeInTheDocument();
   });
 
+  it('displays contacts of a plain-JSON Data Domain entry (Dataplex REST shape)', () => {
+    const { '123.global.contacts': _protoContacts, ...otherAspects } = mockEntry.aspects as Record<string, unknown>;
+    const dataDomainEntry = {
+      ...mockEntry,
+      entryType: 'projects/655216118709/locations/global/entryTypes/data-domain',
+      aspects: {
+        ...otherAspects,
+        '655216118709.global.contacts': {
+          data: {
+            identities: [
+              { role: 'Data Steward', name: 'Alex Doe <alex.doe@example.com>' },
+              { role: 'Owner', id: 'owners@example.com' },
+            ],
+          },
+        },
+      },
+    };
+
+    renderDetailPageOverview({ entry: dataDomainEntry });
+
+    expect(screen.getByText('Data Steward')).toBeInTheDocument();
+    expect(screen.getByText('alex.doe@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Owner')).toBeInTheDocument();
+    expect(screen.getByText('owners@example.com')).toBeInTheDocument();
+  });
+
   it('displays no contacts message when no contacts available', () => {
     const entryWithoutContacts = {
       ...mockEntry,

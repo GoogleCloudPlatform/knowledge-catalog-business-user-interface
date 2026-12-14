@@ -5,9 +5,24 @@
  * be unit tested with `node --test`.
  */
 
-const DATA_DOMAIN_NAME_RE = /^projects\/([^/\s]+)\/locations\/([^/\s]+)\/dataDomains\/([^/\s]+)$/;
-const DATA_PRODUCT_RESOURCE_RE = /^\/\/dataplex\.googleapis\.com\/(projects\/[^/\s]+\/locations\/[^/\s]+\/dataProducts\/[^/\s]+)$/;
-const DATA_PRODUCT_NAME_RE = /^projects\/([^/\s]+)\/locations\/([^/\s]+)\/dataProducts\/([^/\s]+)$/;
+// One resource-name segment: a GCP identifier (project id/number, location,
+// resource id). It must start with a letter or digit, so `.` / `..` are
+// rejected, and it cannot carry `/`, `?`, `#`, `%` or whitespace - segments are
+// interpolated into upstream Dataplex URLs.
+const SEGMENT = '[A-Za-z0-9][A-Za-z0-9._-]*';
+const DATA_DOMAIN_NAME_RE = new RegExp(`^projects/(${SEGMENT})/locations/(${SEGMENT})/dataDomains/(${SEGMENT})$`);
+const DATA_PRODUCT_RESOURCE_RE = new RegExp(`^//dataplex\\.googleapis\\.com/(projects/${SEGMENT}/locations/${SEGMENT}/dataProducts/${SEGMENT})$`);
+const DATA_PRODUCT_NAME_RE = new RegExp(`^projects/(${SEGMENT})/locations/(${SEGMENT})/dataProducts/(${SEGMENT})$`);
+
+/** Resource path from already-validated segments, each URL-encoded as defense in depth. */
+function encodePath(...segments) {
+  return segments.map((s) => encodeURIComponent(String(s))).join('/');
+}
+
+/** projects/{p}/locations/{l}/dataDomains/{id}, URL-encoded, for upstream request URLs. */
+function dataDomainPath({ project, location, dataDomainId }) {
+  return encodePath('projects', project, 'locations', location, 'dataDomains', dataDomainId);
+}
 
 /** projects/{p}/locations/{l}/dataDomains/{id} -> { project, location, dataDomainId } | null */
 function parseDataDomainName(name) {
@@ -33,7 +48,7 @@ function domainEntryName({ project, projectNumber, location, dataDomainId }) {
  */
 function parentDomainFromEntry(parentEntry) {
   const m = String(parentEntry || '').match(/\/entries\/(projects\/[^/]+\/locations\/[^/]+\/dataDomains\/[^/]+)$/);
-  return m ? m[1] : null;
+  return m && parseDataDomainName(m[1]) ? m[1] : null;
 }
 
 /** //dataplex.googleapis.com/projects/n/locations/l/dataProducts/id -> projects/n/locations/l/dataProducts/id */
@@ -70,30 +85,44 @@ function domainFromSearchResult(result) {
     updateTime: entry.updateTime || source.updateTime || null,
     parentDataDomain: parentDomainFromEntry(entry.parentEntry),
     location: parsed.location,
-    projectId: result?.projectId || null,
   };
 }
 
 /**
- * Merge search items with authoritative list results. Keys are compared by
- * location + domain id (the project segment may be an id in one source and a
- * number in the other). Items only found by search are flagged isOutOfScope.
+ * Rewrite the project segment of a domain name with `canonicalProject(segment)`
+ * (e.g. project number -> project id). Unparseable values are returned as-is.
  */
-function mergeDomains(searchItems, listedDomains) {
-  const keyOf = (name) => {
-    const p = parseDataDomainName(name);
-    return p ? `${p.location}/${p.dataDomainId}` : name;
-  };
+function canonicalDomainName(name, canonicalProject = (p) => p) {
+  const p = parseDataDomainName(name);
+  if (!p) return name;
+  return `projects/${canonicalProject(p.project) || p.project}/locations/${p.location}/dataDomains/${p.dataDomainId}`;
+}
+
+/**
+ * Merge search items with authoritative list results. The two sources may name
+ * the same project by id in one and by number in the other, so names are first
+ * canonicalized with `canonicalProject` (segment -> canonical project segment,
+ * see GET /api/v1/data-domains) and keyed by project + location + domain id -
+ * the project is part of the key, so equally named domains in different
+ * projects stay distinct. `name` and `parentDataDomain` of the result use the
+ * canonical project. Items only found by search are flagged isOutOfScope.
+ */
+function mergeDomains(searchItems, listedDomains, canonicalProject = (p) => p) {
+  const canon = (name) => (name ? canonicalDomainName(name, canonicalProject) : name);
   const byKey = new Map();
-  (searchItems || []).forEach((s) => byKey.set(keyOf(s.name), { ...s, isOutOfScope: true }));
+  (searchItems || []).forEach((s) => {
+    const name = canon(s.name);
+    byKey.set(name, { ...s, name, parentDataDomain: canon(s.parentDataDomain) || null, isOutOfScope: true });
+  });
   (listedDomains || []).forEach((d) => {
-    const key = keyOf(d.name);
-    const prev = byKey.get(key) || {};
-    byKey.set(key, {
+    const name = canon(d.name);
+    const prev = byKey.get(name) || {};
+    byKey.set(name, {
       ...prev,
       ...d,
+      name,
       // Keep the search-derived parent when the list form omits it.
-      parentDataDomain: d.parentDataDomain || prev.parentDataDomain || null,
+      parentDataDomain: canon(d.parentDataDomain) || prev.parentDataDomain || null,
       location: parseDataDomainName(d.name)?.location || prev.location,
       isOutOfScope: false,
     });
@@ -102,6 +131,9 @@ function mergeDomains(searchItems, listedDomains) {
 }
 
 module.exports = {
+  dataDomainPath,
+  encodePath,
+  canonicalDomainName,
   parseDataDomainName,
   parseDataProductName,
   domainEntryName,

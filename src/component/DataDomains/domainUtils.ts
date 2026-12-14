@@ -9,33 +9,103 @@ import type { ActiveFilter } from '../Common/FilterBar';
 import type { GlossaryItem, ItemType } from '../Glossaries/GlossaryDataType';
 import { toJsDate } from '../../utils/resourceUtils';
 
-/**
- * Stable key for a domain resource name: `${location}/${domainId}`.
- *
- * `name` uses the project ID while `parentDataDomain` may use the project
- * NUMBER, so the project segment is deliberately ignored.
- * Accepts full catalog entry paths too (anything containing
- * `.../locations/{l}/dataDomains/{id}`). Returns '' for unparseable input.
- */
-export const domainKey = (name: string | null | undefined): string => {
-  if (!name) return '';
+interface DomainNameParts { project: string; location: string; id: string }
+
+/** project / location / id of `.../projects/{p}/locations/{l}/dataDomains/{id}`, or null. */
+const domainNameParts = (name: string | null | undefined): DomainNameParts | null => {
+  if (!name) return null;
   const parts = String(name).split('/');
   const i = parts.lastIndexOf('dataDomains');
-  if (i < 0 || !parts[i + 1]) return '';
+  if (i < 0 || !parts[i + 1]) return null;
   const locIdx = parts.lastIndexOf('locations', i);
-  const location = locIdx >= 0 ? parts[locIdx + 1] || '' : '';
-  return `${location}/${parts[i + 1]}`;
+  const projIdx = parts.lastIndexOf('projects', locIdx >= 0 ? locIdx : i);
+  return {
+    project: projIdx >= 0 ? parts[projIdx + 1] || '' : '',
+    location: locIdx >= 0 ? parts[locIdx + 1] || '' : '',
+    id: parts[i + 1],
+  };
+};
+
+/**
+ * Stable key for a domain resource name: `${project}/${location}/${domainId}`.
+ *
+ * The project is part of the key, so equally named domains in different
+ * projects stay distinct. The backend names every domain by project id; a name
+ * that uses the project NUMBER instead is matched through the domain's
+ * projectId / projectNumber (see domainAliasKeys / matchesDomain).
+ * Accepts full catalog entry paths too (anything containing
+ * `.../projects/{p}/locations/{l}/dataDomains/{id}`). Returns '' for
+ * unparseable input.
+ */
+export const domainKey = (name: string | null | undefined): string => {
+  const p = domainNameParts(name);
+  return p ? `${p.project}/${p.location}/${p.id}` : '';
+};
+
+/**
+ * Every key that names this domain: its own name's key plus the same key with
+ * the project id and the project number.
+ */
+export const domainAliasKeys = (
+  d: Pick<DataDomainItem, 'name'> & Partial<Pick<DataDomainItem, 'projectId' | 'projectNumber'>>,
+): Set<string> => {
+  const keys = new Set<string>();
+  const p = domainNameParts(d.name);
+  if (!p) return keys;
+  [p.project, d.projectId, d.projectNumber].forEach((project) => {
+    if (project) keys.add(`${project}/${p.location}/${p.id}`);
+  });
+  return keys;
+};
+
+/** Whether `name` names domain `d` (project by id or by number). */
+export const matchesDomain = (
+  d: (Pick<DataDomainItem, 'name'> & Partial<Pick<DataDomainItem, 'projectId' | 'projectNumber'>>) | null | undefined,
+  name: string | null | undefined,
+): boolean => {
+  const key = domainKey(name);
+  return !!d && !!key && domainAliasKeys(d).has(key);
+};
+
+type DomainRef = Pick<DataDomainItem, 'name'> & Partial<Pick<DataDomainItem, 'projectId' | 'projectNumber'>>;
+
+/**
+ * Resolve resource names to one of `domains`. A name matches a domain whose
+ * project (by id or by number) location and id all agree. When the name's
+ * project is unknown to every domain (e.g. a project number the list never
+ * reported), it falls back to location + id - but only when exactly one domain
+ * fits, so equally named domains of different projects are never confused.
+ */
+export const createDomainResolver = <T extends DomainRef>(domains: T[]): ((name: string | null | undefined) => T | undefined) => {
+  const byAlias = new Map<string, T>();
+  const byLocId = new Map<string, T[]>();
+  const knownProjects = new Set<string>();
+  domains.forEach((d) => {
+    const p = domainNameParts(d.name);
+    if (!p) return;
+    domainAliasKeys(d).forEach((alias) => {
+      if (!byAlias.has(alias)) byAlias.set(alias, d);
+    });
+    [p.project, d.projectId, d.projectNumber].forEach((x) => { if (x) knownProjects.add(x); });
+    const locId = `${p.location}/${p.id}`;
+    byLocId.set(locId, [...(byLocId.get(locId) ?? []), d]);
+  });
+  return (name) => {
+    const p = domainNameParts(name);
+    if (!p) return undefined;
+    const exact = byAlias.get(`${p.project}/${p.location}/${p.id}`);
+    if (exact || knownProjects.has(p.project)) return exact;
+    const candidates = byLocId.get(`${p.location}/${p.id}`) ?? [];
+    return candidates.length === 1 ? candidates[0] : undefined;
+  };
 };
 
 /** Last path segment of the domain name (the domain id). */
-export const domainIdOf = (name: string | null | undefined): string => {
-  const key = domainKey(name);
-  return key ? key.split('/')[1] : '';
-};
+export const domainIdOf = (name: string | null | undefined): string => domainNameParts(name)?.id ?? '';
 
 /** Location of a domain: the explicit field, else parsed from its name. */
 export const domainLocationOf = (d: Pick<DataDomainItem, 'name' | 'location'>): string =>
-  d.location || domainKey(d.name).split('/')[0] || '';
+  d.location || domainNameParts(d.name)?.location || '';
 
 /**
  * Owner identities (contactId, else contactName) of a domain. Contacts with
@@ -159,7 +229,8 @@ const byDisplayName = (a: DomainTreeNode, b: DomainTreeNode) =>
 
 /**
  * Build the domain tree from the flat list. Parents are matched by
- * domainKey (location + id), so project id vs number forms match. Domains
+ * domainKey (project + location + id), accepting the parent's project by id or
+ * by number (domainAliasKeys). Domains
  * whose parent is not in the list are roots. Children are sorted by display
  * name at every level. Cycles are broken (a domain is placed once).
  */
@@ -170,11 +241,13 @@ export const buildDomainTree = (items: DataDomainItem[] | null | undefined): Dom
     const key = domainKey(d.name);
     if (key && !byKey.has(key)) byKey.set(key, d);
   });
+  const resolve = createDomainResolver([...byKey.values()]);
   const childrenByKey = new Map<string, DataDomainItem[]>();
   const roots: DataDomainItem[] = [];
   byKey.forEach((d, key) => {
-    const parentKey = domainKey(d.parentDataDomain);
-    if (parentKey && parentKey !== key && byKey.has(parentKey)) {
+    const parent = resolve(d.parentDataDomain);
+    const parentKey = parent ? domainKey(parent.name) : '';
+    if (parentKey && parentKey !== key) {
       childrenByKey.set(parentKey, [...(childrenByKey.get(parentKey) ?? []), d]);
     } else {
       roots.push(d);
@@ -218,30 +291,29 @@ export const toSidebarItems = (nodes: DomainTreeNode[]): GlossaryItem[] =>
     children: toSidebarItems(node.children),
   }));
 
-/** Depth-first search for a node by resource name (or any name with the same domainKey). */
+const flattenTree = (nodes: DomainTreeNode[]): DomainTreeNode[] =>
+  nodes.flatMap((n) => [n, ...flattenTree(n.children)]);
+
+/** Node for a resource name (project by id or by number - see createDomainResolver). */
 export const findDomainNode = (tree: DomainTreeNode[], id: string | null | undefined): DomainTreeNode | undefined => {
-  const key = domainKey(id);
-  if (!key) return undefined;
-  for (const node of tree) {
-    if (domainKey(node.id) === key) return node;
-    const found = findDomainNode(node.children, id);
-    if (found) return found;
-  }
-  return undefined;
+  if (!domainKey(id)) return undefined;
+  const nodes = flattenTree(tree);
+  const domain = createDomainResolver(nodes.map((n) => n.domain))(id);
+  return domain ? nodes.find((n) => n.domain === domain) : undefined;
 };
 
 /** Resource names of the ancestors of `id` (root first); [] when not found or a root. */
 export const ancestorIdsOf = (tree: DomainTreeNode[], id: string | null | undefined): string[] => {
-  const key = domainKey(id);
+  const target = findDomainNode(tree, id);
   const walk = (nodes: DomainTreeNode[], path: string[]): string[] | null => {
     for (const node of nodes) {
-      if (domainKey(node.id) === key) return path;
+      if (node === target) return path;
       const found = walk(node.children, [...path, node.id]);
       if (found) return found;
     }
     return null;
   };
-  return key ? walk(tree, []) ?? [] : [];
+  return target ? walk(tree, []) ?? [] : [];
 };
 
 /** All descendant resource names of a node. */
