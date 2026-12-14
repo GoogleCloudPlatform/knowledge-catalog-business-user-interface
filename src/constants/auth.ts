@@ -38,6 +38,7 @@ export const AUTH_CONFIG = {
     '/view-details',
     '/data-products',
     '/data-products-details',
+    '/data-domains',
     '/admin-panel',
     '/browse-by-annotation',
     '/glossaries',

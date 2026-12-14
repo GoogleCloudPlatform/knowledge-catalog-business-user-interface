@@ -4,4 +4,5 @@ export const SIDEBAR_ICONS = {
   GLOSSARIES: 'book_2',
   ASPECTS: 'newsmode',
   DATA_PRODUCTS: 'dataset',
+  DATA_DOMAINS: 'domain',
 } as const;

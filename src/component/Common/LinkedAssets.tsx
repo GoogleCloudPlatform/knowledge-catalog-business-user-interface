@@ -7,7 +7,7 @@ import { typeAliases } from "../../utils/resourceUtils";
 import FilterBar, { FilterBarChips } from '../Common/FilterBar';
 import type { ActiveFilter as FilterBarActiveFilter } from '../Common/FilterBar';
 
-interface GlossariesLinkedAssetsProps {
+interface LinkedAssetsProps {
   linkedAssets: any[];
   searchTerm: string;
   onSearchTermChange: (value: string) => void;
@@ -16,9 +16,11 @@ interface GlossariesLinkedAssetsProps {
   isSidebarOpen?: boolean;
   onSidebarToggle?: (open: boolean) => void;
   isLoading?: boolean;
+  /** Shown when there is nothing to list. */
+  emptyMessage?: string;
 }
 
-const GlossariesLinkedAssets: React.FC<GlossariesLinkedAssetsProps> = ({
+const LinkedAssets: React.FC<LinkedAssetsProps> = ({
   linkedAssets,
   searchTerm,
   onSearchTermChange,
@@ -27,6 +29,7 @@ const GlossariesLinkedAssets: React.FC<GlossariesLinkedAssetsProps> = ({
   isSidebarOpen,
   onSidebarToggle,
   isLoading = false,
+  emptyMessage = "No linked assets available for this term",
 }) => {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [activeFilters, setActiveFilters] = useState<any[]>([]);
@@ -184,7 +187,7 @@ const GlossariesLinkedAssets: React.FC<GlossariesLinkedAssetsProps> = ({
         }}
       >
         <Typography variant="body1" color="#0C1226CC">
-          No linked assets available for this term
+          {emptyMessage}
         </Typography>
       </Box>
     );
@@ -364,4 +367,4 @@ const GlossariesLinkedAssets: React.FC<GlossariesLinkedAssetsProps> = ({
   );
 };
 
-export default GlossariesLinkedAssets;
+export default LinkedAssets;

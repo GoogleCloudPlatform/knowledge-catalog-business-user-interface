@@ -881,9 +881,14 @@ describe('TableFilter', () => {
     });
   });
 
+  // These tests drive several MUI menu round-trips each, which can take longer
+  // than vitest's 5s default under load: skip user-event's per-action delay and
+  // give them an explicit timeout so they can't time out (and leak into the next test).
   describe('filter update scenarios', () => {
+    const MULTI_STEP_TIMEOUT_MS = 15000;
+
     it('should update specific filter while keeping others unchanged', async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       render(<TableFilter {...defaultProps} />);
 
       // Add first filter (category)
@@ -932,10 +937,10 @@ describe('TableFilter', () => {
         expect(screen.getByText('category:')).toBeInTheDocument();
         expect(screen.getByText('status:')).toBeInTheDocument();
       });
-    });
+    }, MULTI_STEP_TIMEOUT_MS);
 
     it('should handle filter removal while other filters remain', async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       render(<TableFilter {...defaultProps} />);
 
       // Add category filter
@@ -974,7 +979,7 @@ describe('TableFilter', () => {
       // Only status filter should remain
       expect(screen.queryByText('category:')).not.toBeInTheDocument();
       expect(screen.getByText('status:')).toBeInTheDocument();
-    });
+    }, MULTI_STEP_TIMEOUT_MS);
   });
 
   describe('focus management', () => {

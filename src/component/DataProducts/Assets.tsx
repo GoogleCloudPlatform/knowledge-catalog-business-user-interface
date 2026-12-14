@@ -7,8 +7,10 @@ import {
 } from '@mui/material';
 import { useSelector } from 'react-redux';
 import DataProductAssets from './DataProductAssets';
+import LinkedAssets from '../Common/LinkedAssets';
 import { useAuth } from '../../auth/AuthProvider';
 import axios from 'axios';
+import { URLS } from '../../constants/urls';
 import { buildFqnSearchQueries, mergeAssetsWithSearchResults, resourceToFqn, type DataProductAsset, type SearchResult } from './dataProductAssetUtils';
 
 /**
@@ -44,8 +46,7 @@ import { buildFqnSearchQueries, mergeAssetsWithSearchResults, resourceToFqn, typ
  *
  * The component uses several helper components (`Schema`, `TableView`, `Avatar`,
  * `SchemaFilter`, `TableFilter`) and utility functions (`getFormattedDateTimeParts`,
- * `getEntryType`, `hasData`). It also includes a recursive `FieldRenderer` to
- * display various data types (string, number, list, struct) appropriately.
+ * `getEntryType`, `hasData`)..
  * It leverages the `useNotification` hook to provide feedback when identifiers
  * are copied to the clipboard.
  * Accordions are conditionally expanded by default based on whether they contain
@@ -62,84 +63,47 @@ import { buildFqnSearchQueries, mergeAssetsWithSearchResults, resourceToFqn, typ
  * @returns {JSX.Element} The rendered React component for the Overview tab.
  */
 
-const StringRenderer = ({ value }:any) => {
-  // Check if the string contains HTML tags
-  const isHtml = /<\/?[a-z][\s\S]*>/i.test(value);
-  if (isHtml) {
-    // If it's HTML, render it directly. CAUTION: This can be a security risk (XSS) if the HTML is from an untrusted source.
-    return <div dangerouslySetInnerHTML={{ __html: value }} />;
-  }
-  return <span style={{fontSize:"14px", textTransform:"capitalize", padding:"0px 5px"}}>{value}</span>;
-};
-
-const NumberRenderer = ({ value }:any) => {
-  return <span style={{fontSize:"14px"}}>{value}</span>;
-};
-
-const BooleanRenderer = ({ value }:any) => {
-  return value ? 
-    <span style={{fontSize:"14px"}}>TRUE</span> : 
-    <span style={{fontSize:"14px"}}>FALSE</span>;
-};
-
-const ListRenderer = ({ values }:any) => {
-  return (<>
-      {values.map((item:any) => (
-            <FieldRenderer field={item} />
-      ))}
-  </>);
-};
-
-const StructRenderer = ({ fields }: any) => {
-  return (
-    <Box style={{paddingTop:"10px"}}>
-      {Object.entries(fields).map(([key, value]) => (
-        <div key={key}>
-            <span style={{fontWeight:"600", fontSize:"12px", textTransform:"capitalize"}}>{key.replace(/_/g, ' ')}:</span>
-            <FieldRenderer field={value} />
-        </div>   
-      ))}
-      <br/>
-    </Box>
-  );
-};
-
-// --- The Main Field Renderer (Component) ---
-
-const FieldRenderer = ({ field } : any) => {
-  if (!field || !field.kind) {
-    return <span style={{fontSize:"14px"}}>-</span>; 
-  }
-
-  switch (field.kind) {
-    case 'stringValue':
-      return <StringRenderer value={field.stringValue} />;
-    case 'numberValue':
-      return <NumberRenderer value={field.numberValue} />;
-    case 'boolValue':
-      return <BooleanRenderer value={field.boolValue} />;
-    case 'listValue':
-      return <ListRenderer values={field.listValue.values} />;
-    case 'structValue':
-      return <StructRenderer fields={field.structValue.fields} />;
-    default:
-      return <span  style={{fontWeight:"500", fontSize:"14px"}}>Unknown kind: {field.kind}</span>;
-  }
-};
 
 // //interface for the component props
 interface AssetsProps {
   entry: any;
   css?: React.CSSProperties; // Optional CSS properties for the button
   onAssetPreviewChange?: (data: any) => void;
+  /**
+   * Optional asset source ({ resource } items) + status. When provided (e.g.
+   * a data domain's linked assets) they replace the data product assets from
+   * the dataProducts slice.
+   */
+  assets?: DataProductAsset[];
+  assetsStatus?: 'idle' | 'loading' | 'succeeded' | 'failed';
+  emptyMessage?: string;
+  /** Description of assets the catalog search cannot resolve (defaults to the data product wording). */
+  fallbackDescription?: string;
+  /**
+   * Which list to render over the fetched assets. 'linked' uses the shared
+   * LinkedAssets viewer (Glossaries' presentation); 'product' keeps the Data
+   * Products table.
+   */
+  variant?: 'product' | 'linked';
 }
 
 // Tab component
-const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) => {
+const Assets: React.FC<AssetsProps> = ({
+  entry,
+  css,
+  onAssetPreviewChange,
+  assets,
+  assetsStatus,
+  emptyMessage = 'No Data Product Assets found.',
+  fallbackDescription,
+  variant = 'product',
+}) => {
 
 
     //const dispatch = useDispatch<AppDispatch>();
-    const {dataProductAssets, dataProductAssetsStatus }= useSelector((state: any) => state.dataProducts);
+    const productState = useSelector((state: any) => state.dataProducts);
+    const dataProductAssets = assets ?? productState?.dataProductAssets ?? [];
+    const dataProductAssetsStatus = assets ? (assetsStatus ?? 'succeeded') : productState?.dataProductAssetsStatus;
     const [dataProductsAssetsList, setDataProductsAssetsList] = useState([]);
     const [assetListLoader, setAssetListLoader] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
@@ -153,8 +117,11 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
 
     useEffect(() => {
         console.log('num', number);
-        // Reset loader when loading new data product
-        if(dataProductAssetsStatus === 'loading'){
+        // Reset loader (and drop the previous list) while loading, and when the
+        // source was reset (e.g. switching data domains) - otherwise the previous
+        // source's assets would flash until the new ones arrive.
+        if(dataProductAssetsStatus === 'loading' || dataProductAssetsStatus === 'idle'){
+            setDataProductsAssetsList([]);
             setAssetListLoader(false);
             return;
         }
@@ -182,8 +149,10 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                 .map((asset) => resourceToFqn(String(asset?.resource || '')))
                 .filter((fqn): fqn is string => Boolean(fqn));
             const queries = buildFqnSearchQueries(fqns);
+            // Through the backend proxy (not Dataplex directly) so it also works
+            // when the backend calls Google with a service account.
             Promise.allSettled(queries.map((query) => axios.post(
-                `https://dataplex.googleapis.com/v1/projects/${import.meta.env.VITE_GOOGLE_PROJECT_ID}/locations/global:searchEntries`,
+                URLS.API_URL + URLS.SEARCH_ENTRIES,
                 // Default page size is 10; ask for every FQN in the batch.
                 { query, pageSize: 1000 },
                 {
@@ -199,14 +168,14 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                     if (r.status === 'fulfilled') results.push(...(r.value?.data?.results || []));
                     else console.error('Error fetching data product assets details:', r.reason);
                 });
-                setDataProductsAssetsList(mergeAssetsWithSearchResults(dataProductAssets, results) as any);
+                setDataProductsAssetsList(mergeAssetsWithSearchResults(dataProductAssets, results, fallbackDescription) as any);
                 setTimeout(() => {
                   if (!cancelled) setAssetListLoader(true);
                 }, 300);
             });
             return () => { cancelled = true; };
         }
-    }, [dataProductAssets, dataProductAssetsStatus]);
+    }, [dataProductAssets, dataProductAssetsStatus, fallbackDescription]);
 
 
     // useEffect(() => {
@@ -255,12 +224,15 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
 
 
   return (
-    <div> 
+    // The linked variant fills its tab so the viewer scrolls internally, the
+    // way the Glossaries Linked Assets tab does.
+    <div style={variant === 'linked' ? { height: '100%' } : undefined}>
       <Paper
-        elevation={0} 
-        sx={{ 
+        elevation={0}
+        sx={{
           flex: 1,
-          borderRadius: '24px', 
+          ...(variant === 'linked' && { height: '100%' }),
+          borderRadius: '24px',
           backgroundColor: 'transparent', 
           border: 'transparent',
           display: 'flex', 
@@ -418,7 +390,7 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                 backgroundColor: 'transparent'
             }}>
                 {
-                    !assetListLoader && (
+                    variant === 'product' && !assetListLoader && (
                         <Box sx={{ padding: '10px 20px', width: '100%', boxSizing: 'border-box' }}>
                             {/* Header skeleton: Filter button + Search bar ONLY */}
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
@@ -451,12 +423,23 @@ const Assets: React.FC<AssetsProps> = ({ entry, css, onAssetPreviewChange  }) =>
                         </Box>
                     )
                 }
-                {(dataProductAssetsStatus === 'succeeded' || dataProductAssetsStatus === 'failed') && dataProductAssets.length === 0 && assetListLoader && (
+                {variant === 'product' && (dataProductAssetsStatus === 'succeeded' || dataProductAssetsStatus === 'failed') && dataProductAssets.length === 0 && assetListLoader && (
                     <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px', width: '100%', marginTop: '-55px' }}>
-                        <Typography variant="body1" sx={{ color: '#0C1226CC' }}>No Data Product Assets found.</Typography>
+                        <Typography variant="body1" sx={{ color: '#0C1226CC' }}>{emptyMessage}</Typography>
                     </Box>
                 )}
-                {dataProductAssetsStatus === 'succeeded' && dataProductAssets.length > 0 && assetListLoader && (
+                {variant === 'linked' && (
+                    <LinkedAssets
+                        linkedAssets={dataProductsAssetsList || []}
+                        searchTerm={searchTerm}
+                        onSearchTermChange={setSearchTerm}
+                        idToken={id_token || ''}
+                        isLoading={!assetListLoader}
+                        emptyMessage={emptyMessage}
+                        onAssetPreviewChange={(data) => onAssetPreviewChange?.(data)}
+                    />
+                )}
+                {variant === 'product' && dataProductAssetsStatus === 'succeeded' && dataProductAssets.length > 0 && assetListLoader && (
                     // dataProductsAssetsList.map((resource: any, index: number) => {
                     //     console.log("Resource in Data Product Assets:", resource);
                     //     //const isSelected = previewData && previewData.name === resource.dataplexEntry.name;

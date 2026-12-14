@@ -35,7 +35,7 @@ import {
 } from '../../features/glossaries/glossariesSlice';
 import GlossariesCategoriesTerms from '../Glossaries/GlossariesCategoriesTerms';
 import GlossariesCategoriesTermsSkeleton from '../Glossaries/GlossariesCategoriesTermsSkeleton';
-import GlossariesLinkedAssets from '../Glossaries/GlossariesLinkedAssets';
+import LinkedAssets from '../Common/LinkedAssets';
 import GlossariesSynonyms from '../Glossaries/GlossariesSynonyms';
 import GlossariesSynonymsSkeleton from '../Glossaries/GlossariesSynonymsSkeleton';
 import ResourcePreview from '../Common/ResourcePreview';
@@ -1432,7 +1432,7 @@ const ctaButtons = (
                       <>
                         <CustomTabPanel value={tabValue} index={1}>
                           <Box sx={{ height: '100%', minHeight: 'calc(100vh - 350px)', marginTop: '-10px' }}>
-                            <GlossariesLinkedAssets
+                            <LinkedAssets
                               isLoading={isGlossaryDataLoading}
                               linkedAssets={currentGlossaryItem?.linkedAssets || []}
                               searchTerm={contentSearchTerm}

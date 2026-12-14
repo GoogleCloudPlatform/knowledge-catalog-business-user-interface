@@ -36,7 +36,7 @@ import { setSideNavOpen } from "../../features/search/searchSlice";
 import { useAuth } from "../../auth/AuthProvider";
 import { useAppBootstrapStatus } from "../../hooks/useAppBootstrap";
 import ShimmerLoader from "../Shimmer/ShimmerLoader";
-import GlossariesPageSkeleton from "./GlossariesPageSkeleton";
+import ExplorerPanelSkeleton from "../Common/ExplorerPanelSkeleton";
 import {
   extractGlossaryId,
   normalizeId,
@@ -52,7 +52,7 @@ import ThemedIconContainer from "../Common/ThemedIconContainer";
 import SidebarItem from "./SidebarItem";
 import GlossariesCategoriesTerms from "./GlossariesCategoriesTerms";
 import GlossariesSynonyms from "./GlossariesSynonyms";
-import GlossariesLinkedAssets from "./GlossariesLinkedAssets";
+import LinkedAssets from "../Common/LinkedAssets";
 import FilterBar, { FilterBarChips } from "../Common/FilterBar";
 import type { ActiveFilter } from "../Common/FilterBar";
 import DetailPageOverview from "../DetailPageOverview/DetailPageOverview";
@@ -844,7 +844,6 @@ const Glossaries = () => {
                   onSelect={(id) => {
                     manualSelectionId.current = id;
                     handleNavigate(id);
-                    handleToggle(id);
                   }}
                   onToggle={handleToggle}
                 />
@@ -878,7 +877,7 @@ const Glossaries = () => {
         }}
       >
         {(status === "loading" && !selectedItem) || isContentLoading || !isAppConfigReady || (Boolean(searchParams.get('entry')) && !urlEntryHandled.current) ? (
-          <GlossariesPageSkeleton />
+          <ExplorerPanelSkeleton />
         ) : (
         <>
         {/* HEADER SECTION */}
@@ -962,23 +961,20 @@ const Glossaries = () => {
               {(
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <IconButton
-                      sx={{ p: '4px', width: '40px', height: '40px', borderRadius: '50%', color: '#1F1F1F', transition: 'background-color 0.2s', '&:hover': { backgroundColor: 'rgba(0, 0, 0, 0.04)' } }}
-                      onClick={() => {
-                        if (breadcrumbs.length > 1) {
+                    {breadcrumbs.length > 1 && (
+                      <IconButton
+                        sx={{ p: '4px', width: '40px', height: '40px', borderRadius: '50%', color: '#1F1F1F', transition: 'background-color 0.2s', '&:hover': { backgroundColor: 'rgba(0, 0, 0, 0.04)' } }}
+                        onClick={() => {
                           // Child (category or term) — navigate to parent in hierarchy
                           const newId = breadcrumbs[breadcrumbs.length - 2].id;
                           setSelectedId(newId);
                           setTabValue(0);
                           navigate(`/glossaries?entry=${encodeURIComponent(btoa(newId))}`, { replace: true });
-                        } else {
-                          // Top-level glossary — browser history back
-                          navigate(-1);
-                        }
-                      }}
-                    >
-                      <ArrowBack style={{ fontSize: "24px" }} />
-                    </IconButton>
+                        }}
+                      >
+                        <ArrowBack style={{ fontSize: "24px" }} />
+                      </IconButton>
+                    )}
                     <ThemedIconContainer iconColor={GLOSSARY_COLORS[selectedItem?.type || "term"]}>
                       {getIcon(selectedItem?.type || "term", "medium")}
                     </ThemedIconContainer>
@@ -1226,7 +1222,7 @@ const Glossaries = () => {
             )}
             {/* TAB 3: LINKED ASSETS */}
             {isTerm && tabValue === 3 && (
-              <GlossariesLinkedAssets
+              <LinkedAssets
                 linkedAssets={selectedItem.linkedAssets || []}
                 searchTerm={contentSearchTerm}
                 onSearchTermChange={setContentSearchTerm}

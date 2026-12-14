@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import GlossariesLinkedAssets from './GlossariesLinkedAssets';
+import LinkedAssets from './LinkedAssets';
 
 // Mock ResourceViewer component
-vi.mock('../Common/ResourceViewer', () => ({
+vi.mock('./ResourceViewer', () => ({
   default: vi.fn(({
     resources,
     resourcesStatus,
@@ -126,7 +126,7 @@ vi.mock('../../utils/resourceUtils', () => ({
   },
 }));
 
-describe('GlossariesLinkedAssets', () => {
+describe('LinkedAssets', () => {
   const mockOnSearchTermChange = vi.fn();
   const mockOnAssetPreviewChange = vi.fn();
 
@@ -194,47 +194,88 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Empty State', () => {
     it('renders empty state when linkedAssets is empty array', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={[]} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={[]} />);
 
       expect(screen.getByText('No linked assets available for this term')).toBeInTheDocument();
       expect(screen.queryByTestId('resource-viewer')).not.toBeInTheDocument();
     });
 
     it('renders empty state when linkedAssets is null', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={null as any} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={null as any} />);
 
       expect(screen.getByText('No linked assets available for this term')).toBeInTheDocument();
     });
 
     it('renders empty state when linkedAssets is undefined', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={undefined as any} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={undefined as any} />);
 
       expect(screen.getByText('No linked assets available for this term')).toBeInTheDocument();
+    });
+
+    it('renders a caller-supplied emptyMessage instead of the default', () => {
+      render(
+        <LinkedAssets
+          {...defaultProps}
+          linkedAssets={[]}
+          emptyMessage="No linked assets available for this domain"
+        />
+      );
+
+      expect(
+        screen.getByText('No linked assets available for this domain')
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText('No linked assets available for this term')
+      ).not.toBeInTheDocument();
+    });
+
+    it('does not render any empty state while loading, even with no assets', () => {
+      render(<LinkedAssets {...defaultProps} linkedAssets={[]} isLoading />);
+
+      expect(
+        screen.queryByText('No linked assets available for this term')
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('resource-viewer')).toBeInTheDocument();
+    });
+
+    it('ignores emptyMessage once there are assets to list', () => {
+      render(
+        <LinkedAssets
+          {...defaultProps}
+          linkedAssets={mockAssets}
+          emptyMessage="No linked assets available for this domain"
+        />
+      );
+
+      expect(
+        screen.queryByText('No linked assets available for this domain')
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('resource-viewer')).toBeInTheDocument();
     });
   });
 
   describe('Component Rendering with Assets', () => {
     it('renders ResourceViewer when assets exist', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resource-viewer')).toBeInTheDocument();
       expect(screen.queryByText('No linked assets available for this term')).not.toBeInTheDocument();
     });
 
     it('renders search input with placeholder', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByPlaceholderText('Filter linked assets by name or description')).toBeInTheDocument();
     });
 
     it('renders filter toggle button with Filters text', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByText('Filters')).toBeInTheDocument();
     });
 
     it('passes correct props to ResourceViewer', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
       expect(screen.getByTestId('resources-status')).toHaveTextContent('succeeded');
@@ -248,7 +289,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('renders FilterDropdown with correct props', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // FilterDropdown is always rendered (visibility controlled by CSS)
       expect(screen.getByTestId('filter-dropdown')).toBeInTheDocument();
@@ -258,14 +299,14 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Search Functionality', () => {
     it('displays searchTerm value in input', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="test search" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="test search" />);
 
       const searchInput = screen.getByPlaceholderText('Filter linked assets by name or description');
       expect(searchInput).toHaveValue('test search');
     });
 
     it('calls onSearchTermChange when typing in search', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       const searchInput = screen.getByPlaceholderText('Filter linked assets by name or description');
       fireEvent.change(searchInput, { target: { value: 'a' } });
@@ -274,34 +315,34 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('displays all assets when searchTerm is set (filtering is chip-based)', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
 
       // searchTerm is displayed in input but does not drive filtering
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
     });
 
     it('displays searchTerm for description in input without filtering', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Another description" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Another description" />);
 
       // searchTerm is displayed in input but does not drive filtering
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
     });
 
     it('filters are case insensitive', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="TEST ASSET" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="TEST ASSET" />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
     });
 
     it('shows all results regardless of search term (filtering is chip-based)', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="nonexistent" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="nonexistent" />);
 
       // searchTerm does not drive filtering, all assets are shown
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
     });
 
     it('handles whitespace-only search term', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="   " />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="   " />);
 
       // Whitespace-only should not filter (trim returns empty string)
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
@@ -318,7 +359,7 @@ describe('GlossariesLinkedAssets', () => {
         },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingName} searchTerm="Some" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingName} searchTerm="Some" />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('1');
     });
@@ -334,7 +375,7 @@ describe('GlossariesLinkedAssets', () => {
         },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingDesc} searchTerm="Test" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingDesc} searchTerm="Test" />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('1');
     });
@@ -342,7 +383,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Filter Panel Toggle', () => {
     it('filter toggle button is clickable', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       const toggleButton = screen.getByText('Filters');
       expect(toggleButton).toBeInTheDocument();
@@ -352,7 +393,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('toggles filter panel state when button is clicked', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       const toggleButton = screen.getByText('Filters');
 
@@ -368,7 +409,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('System Filter', () => {
     it('filters assets by system (BigQuery)', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Add system filter for BigQuery
       fireEvent.click(screen.getByTestId('add-system-filter'));
@@ -378,7 +419,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('filters with Others system filter includes all assets', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-others-system-filter'));
 
@@ -398,7 +439,7 @@ describe('GlossariesLinkedAssets', () => {
         ...mockAssets,
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingSystem} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingSystem} />);
 
       fireEvent.click(screen.getByTestId('add-system-filter'));
 
@@ -409,7 +450,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Type Filter (typeAliases)', () => {
     it('filters assets by type (Dataset)', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-type-filter'));
 
@@ -429,7 +470,7 @@ describe('GlossariesLinkedAssets', () => {
         },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithDatasetType} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithDatasetType} />);
 
       fireEvent.click(screen.getByTestId('add-type-filter'));
 
@@ -449,7 +490,7 @@ describe('GlossariesLinkedAssets', () => {
         ...mockAssets,
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingType} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingType} />);
 
       fireEvent.click(screen.getByTestId('add-type-filter'));
 
@@ -460,7 +501,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Project Filter', () => {
     it('filters assets by project', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-project-filter'));
 
@@ -469,7 +510,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('filters with Others project filter includes all assets', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-others-project-filter'));
 
@@ -489,7 +530,7 @@ describe('GlossariesLinkedAssets', () => {
         },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithLinkedResource} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithLinkedResource} />);
 
       fireEvent.click(screen.getByTestId('add-project-filter'));
 
@@ -508,7 +549,7 @@ describe('GlossariesLinkedAssets', () => {
         ...mockAssets,
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingPaths} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingPaths} />);
 
       fireEvent.click(screen.getByTestId('add-project-filter'));
 
@@ -518,7 +559,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Aspect Filter', () => {
     it('filters assets by aspect type', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-aspect-filter'));
 
@@ -538,7 +579,7 @@ describe('GlossariesLinkedAssets', () => {
         ...mockAssets,
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={assetsWithMissingAspects} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={assetsWithMissingAspects} />);
 
       fireEvent.click(screen.getByTestId('add-aspect-filter'));
 
@@ -547,7 +588,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('handles partial aspect name match', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('add-aspect-filter'));
 
@@ -558,7 +599,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Combined Filters', () => {
     it('applies multiple filter types together', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Add system filter (BigQuery) - should reduce to 2
       fireEvent.click(screen.getByTestId('add-system-filter'));
@@ -570,7 +611,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('clears all filters', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Add filters
       fireEvent.click(screen.getByTestId('add-system-filter'));
@@ -582,7 +623,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('combines search term with dropdown filters', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
 
       fireEvent.click(screen.getByTestId('add-system-filter'));
 
@@ -593,7 +634,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Preview Data Handling', () => {
     it('calls onAssetPreviewChange when preview is triggered', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('trigger-preview'));
 
@@ -601,7 +642,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('closes filter panel when preview is opened', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Open filter panel
       fireEvent.click(screen.getByText('Filters'));
@@ -615,7 +656,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('clears preview data correctly', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Trigger preview first
       fireEvent.click(screen.getByTestId('trigger-preview'));
@@ -628,7 +669,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('does not close filter panel when preview is cleared (data is null)', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       // Clear preview with null data
       fireEvent.click(screen.getByTestId('clear-preview'));
@@ -640,13 +681,13 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('View Mode and Page Size', () => {
     it('starts with list view mode', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('view-mode')).toHaveTextContent('list');
     });
 
     it('changes view mode when toggled', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('change-view-mode'));
 
@@ -654,13 +695,13 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('starts with page size of 20', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('page-size')).toHaveTextContent('20');
     });
 
     it('changes page size when set', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       fireEvent.click(screen.getByTestId('change-page-size'));
 
@@ -670,7 +711,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Edge Cases', () => {
     it('handles null linkedAssets array', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={null as any} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={null as any} />);
 
       expect(screen.getByText('No linked assets available for this term')).toBeInTheDocument();
     });
@@ -683,7 +724,7 @@ describe('GlossariesLinkedAssets', () => {
         { dataplexEntry: { entrySource: null } },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={minimalAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={minimalAssets} />);
 
       // Should render without crashing
       expect(screen.getByTestId('resource-viewer')).toBeInTheDocument();
@@ -696,7 +737,7 @@ describe('GlossariesLinkedAssets', () => {
         { dataplexEntry: null },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={nullAssets} searchTerm="test" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={nullAssets} searchTerm="test" />);
 
       // searchTerm does not drive filtering, all assets are shown
       expect(screen.getByTestId('resources-count')).toHaveTextContent('2');
@@ -707,7 +748,7 @@ describe('GlossariesLinkedAssets', () => {
         { dataplexEntry: { aspects: undefined } },
       ];
 
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={undefinedAspects} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={undefinedAspects} />);
 
       fireEvent.click(screen.getByTestId('add-aspect-filter'));
 
@@ -717,14 +758,14 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Default Export', () => {
     it('exports the component as default', () => {
-      expect(GlossariesLinkedAssets).toBeDefined();
-      expect(typeof GlossariesLinkedAssets).toBe('function');
+      expect(LinkedAssets).toBeDefined();
+      expect(typeof LinkedAssets).toBe('function');
     });
   });
 
   describe('Filter Panel Styling', () => {
     it('filter toggle button is interactive', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       const toggleButton = screen.getByText('Filters');
       expect(toggleButton).toBeInTheDocument();
@@ -740,7 +781,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Filter Count Updates', () => {
     it('updates filter count when filters are added', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('filter-count')).toHaveTextContent('0');
 
@@ -754,19 +795,19 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Resource Viewer Configuration', () => {
     it('passes showFilters as true to ResourceViewer', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('show-filters')).toHaveTextContent('true');
     });
 
     it('passes showSortBy as true to ResourceViewer', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('show-sort-by')).toHaveTextContent('true');
     });
 
     it('passes showResultsCount as false to ResourceViewer', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('show-results-count')).toHaveTextContent('false');
     });
@@ -774,7 +815,7 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('Filtered Results', () => {
     it('shows correct total size after filtering', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
 
       // searchTerm does not drive filtering, all assets are shown
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
@@ -782,7 +823,7 @@ describe('GlossariesLinkedAssets', () => {
     });
 
     it('shows all items when no filters applied', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
       expect(screen.getByTestId('total-size')).toHaveTextContent('3');
@@ -791,29 +832,29 @@ describe('GlossariesLinkedAssets', () => {
 
   describe('UseMemo Behavior', () => {
     it('recalculates filtered assets when linkedAssets changes', () => {
-      const { rerender } = render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      const { rerender } = render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
 
       // Rerender with fewer assets
-      rerender(<GlossariesLinkedAssets {...defaultProps} linkedAssets={[mockAssets[0]]} />);
+      rerender(<LinkedAssets {...defaultProps} linkedAssets={[mockAssets[0]]} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('1');
     });
 
     it('does not filter assets when searchTerm changes (filtering is chip-based)', () => {
-      const { rerender } = render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      const { rerender } = render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
 
       // searchTerm does not drive filtering, count remains the same
-      rerender(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
+      rerender(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} searchTerm="Asset 1" />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
     });
 
     it('recalculates filtered assets when filters change', () => {
-      render(<GlossariesLinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
+      render(<LinkedAssets {...defaultProps} linkedAssets={mockAssets} />);
 
       expect(screen.getByTestId('resources-count')).toHaveTextContent('3');
 

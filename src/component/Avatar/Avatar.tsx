@@ -16,15 +16,19 @@ import React from 'react';
  * @param {object} props - The props for the Avatar component.
  * @param {string} props.text - The text string (e.g., a name) used to
  * generate the avatar's initial and color.
+ * @param {number} [props.size=40] - Diameter in px (the initial scales with it).
+ * @param {React.CSSProperties} [props.style] - Style overrides (e.g. marginRight).
  *
  * @returns {JSX.Element} A styled `div` element representing the circular avatar.
  */
 
 interface AvatarProps {
   text: string;
+  size?: number;
+  style?: React.CSSProperties;
 }
 // Avatar component
-const Avatar: React.FC<AvatarProps> = ({ text }) => {
+const Avatar: React.FC<AvatarProps> = ({ text, size = 40, style: styleOverrides }) => {
   const firstChar = text.charAt(0).toUpperCase();
   const generateAvatarColor = (text: string) => {
     const colors = [
@@ -56,18 +60,19 @@ const Avatar: React.FC<AvatarProps> = ({ text }) => {
   const style: React.CSSProperties = {
     backgroundColor: bg,
     color: textColor,
-    width: 40,
-    height: 40,
-    minWidth: 40,
-    minHeight: 40,
+    width: size,
+    height: size,
+    minWidth: size,
+    minHeight: size,
     borderRadius: '50%',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     fontWeight: 'bold',
-    fontSize: 18,
+    fontSize: Math.round(size * 0.45),
     marginRight: 12,
-    flexShrink: 0
+    flexShrink: 0,
+    ...styleOverrides,
   };
 
   return <div style={style}>{firstChar}</div>;

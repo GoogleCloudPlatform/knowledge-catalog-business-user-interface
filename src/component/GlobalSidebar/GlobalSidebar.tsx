@@ -4,6 +4,8 @@ import SidebarMenuItem from './SidebarMenuItem';
 import { useAccessRequest } from '../../contexts/AccessRequestContext';
 import './GlobalSidebar.css';
 import { ensureDataProductsLoaded, resetDataProductsUIState } from '../../features/dataProducts/dataProductsSlice';
+import { ensureDataDomainsLoaded, resetDataDomainsUIState } from '../../features/dataDomains/dataDomainsSlice';
+import { FEATURE_FLAGS } from '../../utils/featureFlags';
 import { fetchGlossaries, resetGlossaryUIState } from '../../features/glossaries/glossariesSlice';
 import { resetBrowseUIState } from '../../features/resources/resourcesSlice';
 import { useDispatch } from 'react-redux';
@@ -30,6 +32,7 @@ const GlobalSidebar: React.FC = () => {
   const isGlossariesActive = location.pathname === '/glossaries';
   const isAnnotationsActive = location.pathname === '/browse-by-annotation';
   const isDataProductsActive = location.pathname.startsWith('/data-products');
+  const isDataDomainsActive = location.pathname.startsWith('/data-domains');
 
   const handleSearchClick = () => {
     navigate('/home');
@@ -57,6 +60,14 @@ const GlobalSidebar: React.FC = () => {
       dispatch(ensureDataProductsLoaded({ id_token: user.token, email: user.email }));
     }
     navigate('/data-products');
+  };
+
+  const handleDataDomains = () => {
+    dispatch(resetDataDomainsUIState());
+    if (user?.token) {
+      dispatch(ensureDataDomainsLoaded({ id_token: user.token, email: user.email }));
+    }
+    navigate('/data-domains');
   };
 
   return (
@@ -119,6 +130,15 @@ const GlobalSidebar: React.FC = () => {
           isActive={isDataProductsActive}
           onClick={handleDataProducts}
         />
+
+        {FEATURE_FLAGS.enableDataDomains && (
+          <SidebarMenuItem
+            icon={SIDEBAR_ICONS.DATA_DOMAINS}
+            label="Data Domain"
+            isActive={isDataDomainsActive}
+            onClick={handleDataDomains}
+          />
+        )}
       </div>
 
       <div className="sidebar-version">v{version}</div>

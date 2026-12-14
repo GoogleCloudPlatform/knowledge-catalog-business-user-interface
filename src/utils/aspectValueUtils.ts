@@ -86,3 +86,42 @@ export const normalizeEnumValues = (rawEnumValues: unknown): string[] | undefine
     return String(val);
   });
 };
+
+export interface NormalizedContact {
+  role: string;
+  name: string;
+  id: string;
+}
+
+const contactString = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object' && 'stringValue' in (value as Record<string, unknown>)) {
+    return String((value as { stringValue?: unknown }).stringValue ?? '');
+  }
+  return typeof value === 'string' ? value : '';
+};
+
+/**
+ * Contacts (`global.contacts` aspect `identities`) of an entry as plain
+ * `{ role, name, id }` objects. The aspect arrives either as a protobuf Struct
+ * (`data.fields.identities.listValue.values[].structValue.fields`, gRPC
+ * client) or as plain JSON (`data.identities[]`, Dataplex REST - e.g. data
+ * domains and data products), so both shapes are read.
+ */
+export const extractContacts = (
+  aspects: Record<string, AspectMapEntry> | null | undefined,
+): NormalizedContact[] => {
+  if (!aspects || typeof aspects !== 'object') return [];
+  const key = Object.keys(aspects).find((k) => k.endsWith('.global.contacts'))
+    ?? Object.keys(aspects).find((k) => String(aspects[k]?.aspectType ?? '').endsWith('/contacts'));
+  if (!key) return [];
+  type Raw = Record<string, unknown> | undefined;
+  const data = (aspects[key]?.data ?? {}) as { fields?: { identities?: { listValue?: { values?: unknown } } }; identities?: unknown };
+  const raw: unknown = data.fields?.identities?.listValue?.values ?? data.identities ?? [];
+  if (!Array.isArray(raw)) return [];
+  return raw.map((c: unknown) => {
+    const contact = c as { structValue?: { fields?: Raw } } & Raw;
+    const src: Record<string, unknown> = contact?.structValue?.fields ?? contact ?? {};
+    return { role: contactString(src.role), name: contactString(src.name), id: contactString(src.id) };
+  });
+};

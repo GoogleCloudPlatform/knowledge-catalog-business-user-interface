@@ -651,6 +651,53 @@ describe('DataProductOverviewNew', () => {
       expect(screen.getByText('Test documentation content')).toBeInTheDocument();
     });
 
+    it('sanitizes the documentation aspect before injecting it as HTML', () => {
+      const entryWithUnsafeDocs = createMockEntry({
+        aspects: {
+          ...mockEntry.aspects,
+          '123.global.overview': {
+            data: {
+              fields: {
+                content: {
+                  stringValue: '<p>Safe text<script>window.__xss = true;</script></p><img src="x" onerror="window.__xss = true">',
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const { container } = renderDataProductOverviewNew({ entry: entryWithUnsafeDocs });
+
+      expect(screen.getByText('Safe text')).toBeInTheDocument();
+      expect(container.querySelector('script')).not.toBeInTheDocument();
+      expect(container.querySelector('img')).not.toHaveAttribute('onerror');
+    });
+
+    it('renders a plain-JSON Markdown overview aspect (the real data-product/data-domain shape)', () => {
+      // Real API shape: data.content is a bare string (no .fields/.stringValue
+      // wrapper), with a sibling contentType field.
+      const entryWithMarkdownDocs = createMockEntry({
+        aspects: {
+          ...mockEntry.aspects,
+          '123.global.overview': {
+            data: {
+              content: 'First paragraph.\n\nSecond paragraph.',
+              links: [],
+              contentType: 'MARKDOWN',
+            },
+          },
+        },
+      });
+
+      renderDataProductOverviewNew({ entry: entryWithMarkdownDocs, entryType: 'data-product' });
+
+      const firstParagraph = screen.getByText('First paragraph.');
+      expect(firstParagraph).toBeInTheDocument();
+      expect(screen.getByText('Second paragraph.')).toBeInTheDocument();
+      expect(firstParagraph.parentElement?.querySelectorAll('p')).toHaveLength(2);
+    });
+
     it('displays empty state when no documentation', () => {
       const entryWithoutDoc = {
         ...mockEntry,
@@ -796,6 +843,24 @@ describe('DataProductOverviewNew', () => {
     it('displays Last modified', () => {
       renderDataProductOverviewNew();
       expect(screen.getByText('Last Modified')).toBeInTheDocument();
+    });
+
+    it('truncates a long Location value with ellipsis instead of overflowing the chip', () => {
+      const longLocation = 'a-very-long-region-identifier-that-would-otherwise-overflow-the-pill';
+      const entryWithLongLocation = createMockEntry({
+        entrySource: { ...mockEntry.entrySource, location: longLocation },
+      });
+      renderDataProductOverviewNew({ entry: entryWithLongLocation });
+
+      const locationText = screen.getByText(longLocation);
+      expect(locationText).toBeInTheDocument();
+      expect(locationText).toHaveStyle({
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      });
+      const chip = locationText.closest('div');
+      expect(chip).toHaveStyle({ maxWidth: '220px' });
     });
 
     it('formats dates correctly for regular entry', () => {

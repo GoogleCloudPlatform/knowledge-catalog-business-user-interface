@@ -24,6 +24,8 @@ import UserGuide from '../component/Guide/UserGuide';
 import Glossaries from '../component/Glossaries/Glossaries';
 import DataProducts from '../component/DataProducts/DataProducts';
 import DataProductsDetailView from '../component/DataProducts/DataProductsDetailView';
+import DataDomainsExplorer from '../component/DataDomains/DataDomainsExplorer';
+import { FEATURE_FLAGS } from '../utils/featureFlags';
 import HomeComingSoon from '../component/Home/HomeComingSoon';
 
 const Routing = () => {
@@ -201,6 +203,22 @@ const Routing = () => {
           </ProtectedRoute>
         }
       />
+
+      {FEATURE_FLAGS.enableDataDomains && (
+        <Route
+          path="/data-domains"
+          element={
+            <ProtectedRoute>
+              <SessionExpirationWrapper>
+                <Layout>
+                  <DataDomainsExplorer />
+                </Layout>
+              </SessionExpirationWrapper>
+            </ProtectedRoute>
+          }
+        />
+      )}
+
 
      <Route
         path="/guide"

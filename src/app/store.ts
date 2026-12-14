@@ -12,6 +12,7 @@ import lineageReducer from '../features/lineage/lineageSlice';
 import projectsReducer from '../features/projects/projectsSlice';
 import glossariesReducer from '../features/glossaries/glossariesSlice';
 import dataProductsReducer from '../features/dataProducts/dataProductsSlice';
+import dataDomainsReducer from '../features/dataDomains/dataDomainsSlice';
 import { loadStateFromStorage, saveStateToStorage, saveUserState, loadUserState } from '../utils/persistence';
 import { authMiddleware } from '../middleware/authMiddleware';
 import insightsReducer from '../features/tableInsights/tableInsightsSlice';
@@ -32,6 +33,7 @@ const store = configureStore({
     projects: projectsReducer,
     glossaries: glossariesReducer,
     dataProducts: dataProductsReducer,
+    dataDomains: dataDomainsReducer,
     insights: insightsReducer,
   },
   preloadedState: persistedState,

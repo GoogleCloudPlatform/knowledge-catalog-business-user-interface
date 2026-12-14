@@ -73,6 +73,14 @@ vi.mock('../../features/dataProducts/dataProductsSlice', async (importOriginal) 
   };
 });
 
+vi.mock('../../features/dataDomains/dataDomainsSlice', async (importOriginal) => {
+  const actual = await importOriginal() as object;
+  return {
+    ...actual,
+    ensureDataDomainsLoaded: vi.fn((params) => ({ type: 'dataDomains/ensureDataDomainsLoaded', payload: params })),
+  };
+});
+
 vi.mock('../../features/glossaries/glossariesSlice', async (importOriginal) => {
   const actual = await importOriginal() as object;
   return {
@@ -300,6 +308,47 @@ describe('GlobalSidebar', () => {
       mockLocation = { pathname: '/home' };
       render(<GlobalSidebar />);
       expect(screen.getByTestId('sidebar-menu-item-data-products')).toHaveAttribute('data-active', 'false');
+    });
+  });
+
+  describe('Data Domain Menu Item', () => {
+    it('renders the Data Domain menu item', () => {
+      render(<GlobalSidebar />);
+      expect(screen.getByTestId('sidebar-menu-item-data-domain')).toBeInTheDocument();
+      expect(screen.getByText('Data Domain')).toBeInTheDocument();
+    });
+
+    it('click resets UI state, loads domains and navigates to /data-domains', async () => {
+      const user = userEvent.setup();
+      mockUser = { token: 'tok', name: 'T', email: 't@test.com', picture: '' };
+      render(<GlobalSidebar />);
+      await user.click(screen.getByTestId('sidebar-menu-item-data-domain'));
+      expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'dataDomains/resetDataDomainsUIState' }));
+      expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'dataDomains/ensureDataDomainsLoaded',
+        payload: { id_token: 'tok', email: 't@test.com' },
+      }));
+      expect(mockNavigate).toHaveBeenCalledWith('/data-domains');
+    });
+
+    it('does not load without a token but still navigates', async () => {
+      const user = userEvent.setup();
+      mockUser = null;
+      render(<GlobalSidebar />);
+      await user.click(screen.getByTestId('sidebar-menu-item-data-domain'));
+      expect(mockDispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'dataDomains/ensureDataDomainsLoaded' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/data-domains');
+    });
+
+    it('is active on /data-domains only', () => {
+      mockLocation = { pathname: '/data-domains' };
+      const { unmount } = render(<GlobalSidebar />);
+      expect(screen.getByTestId('sidebar-menu-item-data-domain')).toHaveAttribute('data-active', 'true');
+      expect(screen.getByTestId('sidebar-menu-item-data-products')).toHaveAttribute('data-active', 'false');
+      unmount();
+      mockLocation = { pathname: '/data-products' };
+      render(<GlobalSidebar />);
+      expect(screen.getByTestId('sidebar-menu-item-data-domain')).toHaveAttribute('data-active', 'false');
     });
   });
 

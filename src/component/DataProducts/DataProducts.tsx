@@ -12,6 +12,7 @@ import {
   Search,
   LocationOnOutlined,
   ExpandMore,
+  AccessTimeOutlined,
   DateRangeOutlined,
 } from '@mui/icons-material';
 import { useDispatch, useSelector } from 'react-redux';
@@ -27,7 +28,7 @@ import ConditionalTooltip from '../Common/ConditionalTooltip';
 import './DataProducts.css'
 
 // Types
-interface DataProduct {
+export interface DataProduct {
   name: string;
   displayName: string;
   description?: string;
@@ -145,32 +146,58 @@ const CARD_INNER_SX = {
   gap: '12px',
 };
 
+/** Flat bordered card used by the Data Domains "Linked Data Products" tab. */
+const FLAT_CARD_SX = {
+  boxSizing: 'border-box',
+  width: '100%',
+  height: '197px',
+  display: 'flex',
+  flexDirection: 'column',
+  padding: '24px',
+  gap: '12px',
+  background: '#FFFFFF',
+  border: '1px solid #DADCE0',
+  borderRadius: '16px',
+  cursor: 'pointer',
+  transition: 'box-shadow 0.2s, border-color 0.2s, transform 0.2s',
+  '&:hover': {
+    boxShadow: '0 4px 8px 0 rgba(60,64,67,0.15)',
+    borderColor: '#0B57D0',
+    transform: 'scale(1.02)',
+  },
+};
+
 const formatDate = (iso: string): string => {
   const date = toJsDate(iso);
   if (!date) return '';
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
-// Memoized DataProduct Card Component
-const DataProductCard = React.memo(({
+// Memoized DataProduct Card Component (also reused by Data Domains → Linked Data Products)
+export const DataProductCard = React.memo(({
   dataProduct,
-  onClick
+  onClick,
+  variant = 'default'
 }: {
   dataProduct: DataProduct;
   onClick: () => void;
+  /** 'flat' is the bordered, gradient-free card used by Linked Data Products. */
+  variant?: 'default' | 'flat';
 }) => {
   const location = dataProduct.name.split('/')[3] || '';
   const dateStr = formatDate(dataProduct.updateTime);
+  const isFlat = variant === 'flat';
 
-  return (
-    <Box sx={CARD_WRAPPER_SX} onClick={onClick} className='parent-container'>
-      <Box sx={CARD_INNER_SX}>
+  const body = (
+    <>
         {/* Head */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <Box sx={{
-            width: '48px',
-            height: '48px',
+            width: isFlat ? '32px' : '48px',
+            height: isFlat ? '32px' : '48px',
+            boxSizing: 'border-box',
             borderRadius: '8px',
+            border: isFlat && dataProduct.icon ? '1.24675px solid #FFFFFF' : undefined,
             background: dataProduct.icon ? '#EAEEFA' : 'transparent',
             display: 'flex',
             alignItems: 'center',
@@ -185,7 +212,8 @@ const DataProductCard = React.memo(({
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
             ) : (
-              <svg width="54" height="54" viewBox="0 0 54 54" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0, transform: 'translate(0px, -1px)' }}>
+              // 54 of viewBox draws a 48px tile plus its shadow bleed, so 36 gives a 32px one.
+              <svg width={isFlat ? 36 : 54} height={isFlat ? 36 : 54} viewBox="0 0 54 54" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ flexShrink: 0, transform: 'translate(0px, -1px)' }}>
                 <g filter="url(#filter0_d_11345_132122)">
                   <rect x="2.7002" y="1.69995" width="48" height="48" rx="8" fill="url(#paint0_linear_11345_132122)" shape-rendering="crispEdges"/>
                   <path d="M25.4277 11.8923C26.2307 11.5023 27.1697 11.5023 27.9727 11.8923L40.2197 17.8435C40.5683 18.0129 40.7926 18.3624 40.7998 18.7488C40.8068 19.1351 40.5959 19.4925 40.2539 19.6746L35.5039 22.2019L40.2197 24.4939C40.5683 24.6633 40.7926 25.0128 40.7998 25.3992C40.8068 25.7854 40.5959 26.143 40.2539 26.325L35.5029 28.8523L40.2197 31.1443C40.5683 31.3136 40.7928 31.6631 40.7998 32.0496C40.807 32.4359 40.596 32.7934 40.2539 32.9753L28.0674 39.4587C27.2132 39.9134 26.1872 39.9133 25.333 39.4587L13.1465 32.9753C12.8044 32.7934 12.5935 32.4359 12.6006 32.0496C12.6077 31.6632 12.8321 31.3137 13.1807 31.1443L17.8965 28.8523L13.1465 26.325C12.8044 26.143 12.5935 25.7854 12.6006 25.3992C12.6077 25.0128 12.8321 24.6633 13.1807 24.4939L17.8955 22.2019L13.1465 19.6746C12.8044 19.4925 12.5935 19.1351 12.6006 18.7488C12.6077 18.3623 12.8321 18.0129 13.1807 17.8435L25.4277 11.8923ZM28.0674 32.8083C27.213 33.2629 26.1874 33.2629 25.333 32.8083L20.1445 30.0486L15.9033 32.1091L26.3066 37.6453C26.5521 37.7759 26.8473 37.7757 27.0928 37.6453L37.4961 32.1091L33.2539 30.0486L28.0674 32.8083ZM28.0674 26.158C27.213 26.6124 26.1874 26.6124 25.333 26.158L20.1445 23.3982L15.9033 25.4587L26.3066 30.9949C26.5522 31.1256 26.8482 31.1256 27.0938 30.9949L37.4961 25.4587L33.2549 23.3982L28.0674 26.158ZM27.0664 13.741C26.8357 13.6288 26.5647 13.6288 26.334 13.741L15.9033 18.8083L26.3066 24.3445C26.5522 24.4752 26.8482 24.4752 27.0938 24.3445L37.4961 18.8083L27.0664 13.741Z" fill="white" stroke="white" stroke-width="0.2"/>
@@ -214,9 +242,9 @@ const DataProductCard = React.memo(({
               <Typography sx={{
                 fontFamily: '"Google Sans", sans-serif',
                 fontSize: '18px',
-                fontWeight: 700,
-                color: 'rgba(12, 18, 38, 0.8)',
-                lineHeight: 1.3,
+                fontWeight: isFlat ? 400 : 700,
+                color: isFlat ? '#1F1F1F' : 'rgba(12, 18, 38, 0.8)',
+                lineHeight: isFlat ? '24px' : 1.3,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -230,11 +258,13 @@ const DataProductCard = React.memo(({
         {/* Description */}
         <Typography sx={{
           fontFamily: '"Google Sans", sans-serif',
-          fontSize: 'Static/Body Medium/Size',
+          fontSize: isFlat ? '14px' : 'Static/Body Medium/Size',
           fontWeight: 400,
-          color: '#2D2F35',
-          marginTop: '4px',
-          lineHeight: 1.5,
+          color: isFlat ? '#575757' : '#2D2F35',
+          marginTop: isFlat ? 0 : '4px',
+          lineHeight: isFlat ? '20px' : 1.5,
+          // Without this the flex column squeezes it and clips the third line.
+          flexShrink: isFlat ? 0 : undefined,
           display: '-webkit-box',
           WebkitBoxOrient: 'vertical',
           WebkitLineClamp: 3,
@@ -246,35 +276,44 @@ const DataProductCard = React.memo(({
 
         {/* Footer */}
         <Box sx={{ marginTop: 'auto' }}>
-          <Box sx={{ height: '1px', background: '#FFFFFF', mb: '12px' }} />
+          <Box sx={{ height: '1px', background: isFlat ? '#DADCE0' : '#FFFFFF', mb: isFlat ? '8px' : '12px' }} />
           <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
             {/* Left: location pill + date */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Box sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                backgroundColor: '#F5FEF8',
-                border: '1px solid #C4E9D8',
-                borderRadius: '12px',
-                padding: '0px 8px',
-                height: '24px',
-              }}>
-                <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
-                <Typography sx={{
-                  fontFamily: '"Google Sans", sans-serif',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  color: '#027E4C',
-                  lineHeight: 'normal',
-                  whiteSpace: 'nowrap',
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <Tooltip title={location} arrow placement='top'>
+                <Box sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  backgroundColor: '#F5FEF8',
+                  border: '1px solid #C4E9D8',
+                  borderRadius: '12px',
+                  padding: '0px 8px',
+                  height: '24px',
+                  maxWidth: '160px',
+                  minWidth: 0,
                 }}>
-                  {location}
-                </Typography>
-              </Box>
+                  <LocationOnOutlined sx={{ fontSize: '14px', color: '#027E4C', flexShrink: 0 }} />
+                  <Typography sx={{
+                    fontFamily: '"Google Sans", sans-serif',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: '#027E4C',
+                    lineHeight: 'normal',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    minWidth: 0,
+                  }}>
+                    {location}
+                  </Typography>
+                </Box>
+              </Tooltip>
               <Tooltip title={`Last modified: ${dateStr}`} arrow placement='top'>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <DateRangeOutlined sx={{ fontSize: '16px', color: '#979DA2' }} />
+                {isFlat
+                  ? <AccessTimeOutlined sx={{ fontSize: '16px', color: '#979DA2' }} />
+                  : <DateRangeOutlined sx={{ fontSize: '16px', color: '#979DA2' }} />}
                 <Typography 
                     sx={{ 
                       color: '#979DA2', 
@@ -296,6 +335,21 @@ const DataProductCard = React.memo(({
             </Box>
         </Box>
       </Box>
+    </>
+  );
+
+  if (isFlat) {
+    return (
+      <Box sx={FLAT_CARD_SX} onClick={onClick} className='parent-container'>
+        {body}
+      </Box>
+    );
+  }
+
+  return (
+    <Box sx={CARD_WRAPPER_SX} onClick={onClick} className='parent-container'>
+      <Box sx={CARD_INNER_SX}>
+        {body}
       </Box>
     </Box>
   );

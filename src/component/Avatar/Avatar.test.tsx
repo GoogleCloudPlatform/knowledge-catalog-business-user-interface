@@ -371,4 +371,25 @@ describe('Avatar', () => {
       expect(module.default).toBeDefined();
     });
   });
+
+  describe('size and style', () => {
+    it('defaults to 40px', () => {
+      const { container } = render(<Avatar text="john" />);
+      const avatar = container.firstChild as HTMLElement;
+      expect(avatar.style.width).toBe('40px');
+      expect(avatar.style.height).toBe('40px');
+      expect(avatar.style.fontSize).toBe('18px');
+      expect(avatar.style.marginRight).toBe('12px');
+    });
+
+    it('scales to a custom size and accepts style overrides', () => {
+      const { container } = render(<Avatar text="john" size={48} style={{ marginRight: 0 }} />);
+      const avatar = container.firstChild as HTMLElement;
+      expect(avatar.style.width).toBe('48px');
+      expect(avatar.style.minHeight).toBe('48px');
+      expect(avatar.style.fontSize).toBe('22px');
+      expect(avatar.style.marginRight).toBe('0px');
+      expect(avatar.style.borderRadius).toBe('50%');
+    });
+  });
 });

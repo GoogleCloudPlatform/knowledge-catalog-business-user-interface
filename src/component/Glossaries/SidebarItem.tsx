@@ -10,9 +10,16 @@ import {
   Tooltip,
 } from "@mui/material";
 import { ExpandMore } from "@mui/icons-material";
-import { type GlossaryItem } from "./GlossaryDataType";
+import { type GlossaryItem, type ItemType } from "./GlossaryDataType";
 import { getIcon } from "./glossaryUIHelpers";
 import ShimmerLoader from "../Shimmer/ShimmerLoader";
+
+/** Optional data-testids, for consumers whose tests address rows directly. */
+export interface SidebarTestIds {
+  item?: (item: GlossaryItem) => string;
+  chevron?: string;
+  group?: string;
+}
 
 interface SidebarItemProps {
   item: GlossaryItem;
@@ -24,6 +31,24 @@ interface SidebarItemProps {
   insideGroup?: boolean;
   /** Nodes whose children are currently being fetched - drives the child skeleton. */
   loadingChildrenIds?: Set<string>;
+  /**
+   * Glyph per tier, already given the tier's color. Defaults to the glossary
+   * book/category/article set; Data Domains swaps in its own glyphs while
+   * keeping the same three-tier coloring.
+   */
+  renderIcon?: (
+    type: ItemType,
+    fontSize?: "small" | "medium" | "large",
+    color?: string
+  ) => React.ReactNode;
+  testIds?: SidebarTestIds;
+  /**
+   * Organise the tree around the selection rather than around the chevrons:
+   * the row click only selects, the chevron only toggles, and the group box
+   * frames the selected branch instead of the innermost expanded one. Lets a
+   * consumer keep the whole tree open while the box still follows selection.
+   */
+  selectionDriven?: boolean;
 }
 
 const OverflowTooltip: React.FC<{ 
@@ -61,9 +86,14 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
   onToggle,
   insideGroup = false,
   loadingChildrenIds,
+  renderIcon = getIcon,
+  testIds,
+  selectionDriven = false,
 }) => {
   const isSelected = selectedId === item.id;
   const isExpanded = expandedIds.has(item.id);
+  // Terms are the leaf tier: no chevron, nothing to expand.
+  const isExpandable = item.type !== "term";
   const renderableChildren = item.children || [];
   const indent = depth * 20;
   const isLoadingChildren = Boolean(loadingChildrenIds?.has(item.id));
@@ -88,8 +118,12 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
   const isGroupHeader =
     isExpanded &&
     (renderableChildren.length > 0 || isLoadingChildren) &&
-    !hasExpandedChildGroup &&
-    !containsSelectedItem(renderableChildren);
+    // Selection-driven: the box simply frames the selected branch, so the rest
+    // of the tree can stay open. Otherwise it frames the innermost open branch,
+    // which only reads as one frame while deeper branches stay closed.
+    (selectionDriven
+      ? isSelected
+      : !hasExpandedChildGroup && !containsSelectedItem(renderableChildren));
 
   const activeThemes = {
     glossary: { bg: "#DDE5FC", icon: "#022FCD" },
@@ -98,13 +132,20 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
   };
 
   const activeTheme = activeThemes[item.type as keyof typeof activeThemes] || activeThemes.term;
+  // Unselected non-glossary tiers fall through to the glyph set's own tier color.
+  const iconColor = isSelected ? activeTheme.icon : item.type === "glossary" ? "#0C1226" : undefined;
 
   const itemButton = (
     <ListItemButton
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={isSelected}
+      aria-expanded={isExpandable ? isExpanded : undefined}
+      data-testid={testIds?.item?.(item)}
       selected={isSelected}
       onClick={() => {
         onSelect(item.id);
-        if (!isExpanded) onToggle(item.id);
+        if (!selectionDriven) onToggle(item.id);
       }}
       sx={{
         // Inside the group card the Box is inset by 12px (mx), so subtract that from the
@@ -137,13 +178,14 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
       {/* Chevron Icon Container */}
       <Box
         component="span"
+        data-testid={testIds?.chevron}
         onClick={(e) => {
           e.stopPropagation();
           onToggle(item.id);
-          onSelect(item.id);
+          if (!selectionDriven) onSelect(item.id);
         }}
         sx={{
-          display: item.type !== "term" ? "flex" : "none",
+          display: isExpandable ? "flex" : "none",
 
           alignItems: "center",
           cursor: "pointer",
@@ -159,18 +201,8 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
         />
       </Box>
 
-      <ListItemIcon
-        sx={{
-          minWidth: 20,
-          mr: 0.1,
-          color: isSelected ? activeTheme.icon : (item.type === "glossary" ? "#0C1226" : undefined)
-        }}
-      >
-        {getIcon(
-          item.type,
-          "small",
-          isSelected ? activeTheme.icon : (item.type === "glossary" ? "#0C1226" : undefined)
-        )}
+      <ListItemIcon sx={{ minWidth: 20, mr: 0.1, color: iconColor }}>
+        {renderIcon(item.type, "small", iconColor)}
       </ListItemIcon>
       <OverflowTooltip text={item.displayName}>
         <ListItemText
@@ -214,6 +246,9 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
               onToggle={onToggle}
               insideGroup={insideGroup || isGroupHeader}
               loadingChildrenIds={loadingChildrenIds}
+              renderIcon={renderIcon}
+              testIds={testIds}
+              selectionDriven={selectionDriven}
             />
           ))
         )}
@@ -223,7 +258,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
 
   if (isGroupHeader) {
     return (
-      <Box sx={{ position: "relative", mb: 0.5 }}>
+      <Box sx={{ position: "relative", mb: 0.5 }} data-testid={testIds?.group}>
         <Box
           sx={{
             position: "absolute",

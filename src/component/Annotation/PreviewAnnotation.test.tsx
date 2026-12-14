@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { render, screen, fireEvent } from '@testing-library/react';
 import PreviewAnnotation from './PreviewAnnotation';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import '@testing-library/jest-dom';
 
 // Mock SVG imports
@@ -186,7 +186,7 @@ describe('PreviewAnnotation', () => {
     }
   };
 
-  let setExpandedItemsMock: ReturnType<typeof vi.fn>;
+  let setExpandedItemsMock: Mock;
 
   beforeEach(() => {
     setExpandedItemsMock = vi.fn();

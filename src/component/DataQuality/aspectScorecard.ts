@@ -74,6 +74,13 @@ export const normalizeAspectValue = (value: any): any => {
   }
 
   if (typeof value === 'object') {
+    // Some aspect fields carry a Value-shaped key without the `kind`
+    // discriminator (the same shape FieldItem.tsx's getSimpleDisplayValue
+    // already tolerates) - unwrap it the same way as the kind-tagged case.
+    if ('stringValue' in value) return value.stringValue;
+    if ('numberValue' in value) return value.numberValue;
+    if ('boolValue' in value) return value.boolValue;
+
     return Object.keys(value).reduce((acc: Record<string, any>, key) => {
       acc[key] = normalizeAspectValue(value[key]);
       return acc;

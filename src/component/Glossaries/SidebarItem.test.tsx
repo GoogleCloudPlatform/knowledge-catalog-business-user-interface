@@ -164,7 +164,7 @@ describe("SidebarItem", () => {
         />
       );
 
-      const listItemButton = screen.getByRole("button");
+      const listItemButton = screen.getByRole("treeitem");
       expect(listItemButton).toHaveClass("Mui-selected");
     });
 
@@ -179,7 +179,7 @@ describe("SidebarItem", () => {
         />
       );
 
-      const listItemButton = screen.getByRole("button");
+      const listItemButton = screen.getByRole("treeitem");
       expect(listItemButton).not.toHaveClass("Mui-selected");
     });
 
@@ -199,7 +199,7 @@ describe("SidebarItem", () => {
         />
       );
 
-      const listItemButton = screen.getByRole("button");
+      const listItemButton = screen.getByRole("treeitem");
       expect(listItemButton).toHaveClass("Mui-selected");
     });
   });
@@ -210,7 +210,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} />);
 
-      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("treeitem"));
 
       expect(mockOnSelect).toHaveBeenCalledWith("glossary-1");
     });
@@ -220,12 +220,12 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} />);
 
-      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("treeitem"));
 
       expect(mockOnToggle).toHaveBeenCalledWith("glossary-1");
     });
 
-    it("does not call onToggle when item is clicked and already expanded", () => {
+    it("calls onToggle when item is clicked and already expanded", () => {
       const item = createMockItem("glossary-1", "glossary", "Test Glossary");
       const expandedIds = new Set(["glossary-1"]);
 
@@ -237,10 +237,10 @@ describe("SidebarItem", () => {
         />
       );
 
-      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("treeitem"));
 
       expect(mockOnSelect).toHaveBeenCalledWith("glossary-1");
-      expect(mockOnToggle).not.toHaveBeenCalled();
+      expect(mockOnToggle).toHaveBeenCalledWith("glossary-1");
     });
 
     it("still calls handlers when an isInaccessible item is clicked - rows are never disabled", () => {
@@ -250,7 +250,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} />);
 
-      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("treeitem"));
 
       expect(mockOnSelect).toHaveBeenCalledWith("glossary-1");
       expect(mockOnToggle).toHaveBeenCalledWith("glossary-1");
@@ -358,7 +358,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} />);
 
-      const button = screen.getByRole("button");
+      const button = screen.getByRole("treeitem");
       expect(button).not.toHaveAttribute("aria-disabled", "true");
       expect(button).not.toHaveClass("Mui-disabled");
       expect(screen.queryByTestId("LockOutlinedIcon")).not.toBeInTheDocument();
@@ -373,7 +373,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} />);
 
-      const button = screen.getByRole("button");
+      const button = screen.getByRole("treeitem");
       // Default depth = 0, indent = 0 * 20 = 0, ml = 20 + 0 = 20px
       expect(button).toHaveStyle({ marginLeft: "20px" });
     });
@@ -383,7 +383,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} depth={1} />);
 
-      const button = screen.getByRole("button");
+      const button = screen.getByRole("treeitem");
       // depth = 1, indent = 1 * 20 = 20, ml = 20 + 20 = 40px
       expect(button).toHaveStyle({ marginLeft: "40px" });
     });
@@ -393,7 +393,7 @@ describe("SidebarItem", () => {
 
       render(<SidebarItem item={item} {...defaultProps} depth={2} />);
 
-      const button = screen.getByRole("button");
+      const button = screen.getByRole("treeitem");
       // depth = 2, indent = 2 * 20 = 40, ml = 20 + 40 = 60px
       expect(button).toHaveStyle({ marginLeft: "60px" });
     });
@@ -474,7 +474,7 @@ describe("SidebarItem", () => {
 
       // Find grandchild button and check indentation
       const grandchildText = screen.getByText("Grandchild Term");
-      const grandchildButton = grandchildText.closest('[role="button"]');
+      const grandchildButton = grandchildText.closest('[role="treeitem"]');
 
       // depth = 2, indent = 2 * 20 = 40, ml = 20 + 40 = 60px
       expect(grandchildButton).toHaveStyle({ marginLeft: "60px" });
@@ -507,7 +507,7 @@ describe("SidebarItem", () => {
 
       // Find child button and verify it's selected
       const childText = screen.getByText("Child Term");
-      const childButton = childText.closest('[role="button"]');
+      const childButton = childText.closest('[role="treeitem"]');
       expect(childButton).toHaveClass("Mui-selected");
     });
   });
@@ -681,10 +681,319 @@ describe("SidebarItem", () => {
       );
 
       // Click on child
-      const childButton = screen.getByText("Child Term").closest('[role="button"]');
+      const childButton = screen.getByText("Child Term").closest('[role="treeitem"]');
       fireEvent.click(childButton!);
 
       expect(mockOnSelect).toHaveBeenCalledWith("child-1");
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Tree semantics (role / aria), added so Data Domains can address rows.
+  // -------------------------------------------------------------------------
+  describe("Tree accessibility attributes", () => {
+    it("exposes each row as a treeitem with its 1-based level", () => {
+      const item = createMockItem("cat-1", "category", "Category");
+      render(<SidebarItem item={item} {...defaultProps} depth={2} />);
+
+      const row = screen.getByRole("treeitem");
+      expect(row).toHaveAttribute("aria-level", "3");
+    });
+
+    it("defaults to aria-level 1 at depth 0", () => {
+      render(
+        <SidebarItem
+          item={createMockItem("g-1", "glossary", "Glossary")}
+          {...defaultProps}
+        />
+      );
+      expect(screen.getByRole("treeitem")).toHaveAttribute("aria-level", "1");
+    });
+
+    it("reports aria-selected for the selected row", () => {
+      const item = createMockItem("g-1", "glossary", "Glossary");
+      const { rerender } = render(
+        <SidebarItem item={item} {...defaultProps} selectedId="" />
+      );
+      expect(screen.getByRole("treeitem")).toHaveAttribute("aria-selected", "false");
+
+      rerender(<SidebarItem item={item} {...defaultProps} selectedId="g-1" />);
+      expect(screen.getByRole("treeitem")).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("reports aria-expanded on expandable tiers only", () => {
+      const category = createMockItem("cat-1", "category", "Category");
+      const { rerender } = render(
+        <SidebarItem item={category} {...defaultProps} />
+      );
+      expect(screen.getByRole("treeitem")).toHaveAttribute("aria-expanded", "false");
+
+      rerender(
+        <SidebarItem
+          item={category}
+          {...defaultProps}
+          expandedIds={new Set(["cat-1"])}
+        />
+      );
+      expect(screen.getByRole("treeitem")).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("omits aria-expanded on a term - the leaf tier has nothing to expand", () => {
+      render(
+        <SidebarItem
+          item={createMockItem("t-1", "term", "Term")}
+          {...defaultProps}
+        />
+      );
+      expect(screen.getByRole("treeitem")).not.toHaveAttribute("aria-expanded");
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // renderIcon: Data Domains swaps the glyph set, keeping the tier coloring.
+  // -------------------------------------------------------------------------
+  describe("renderIcon override", () => {
+    it("uses getIcon by default", () => {
+      render(
+        <SidebarItem
+          item={createMockItem("g-1", "glossary", "Glossary")}
+          {...defaultProps}
+        />
+      );
+      expect(screen.getByTestId("icon-glossary")).toBeInTheDocument();
+    });
+
+    it("renders a caller-supplied glyph instead", () => {
+      const renderIcon = vi.fn(() => <span data-testid="domain-glyph" />);
+      render(
+        <SidebarItem
+          item={createMockItem("d-1", "glossary", "Domain")}
+          {...defaultProps}
+          renderIcon={renderIcon}
+        />
+      );
+
+      expect(screen.getByTestId("domain-glyph")).toBeInTheDocument();
+      expect(screen.queryByTestId("icon-glossary")).not.toBeInTheDocument();
+    });
+
+    it("passes the tier, the small size and the selected color to renderIcon", () => {
+      const renderIcon = vi.fn(() => <span data-testid="domain-glyph" />);
+      render(
+        <SidebarItem
+          item={createMockItem("d-1", "glossary", "Domain")}
+          {...defaultProps}
+          selectedId="d-1"
+          renderIcon={renderIcon}
+        />
+      );
+
+      expect(renderIcon).toHaveBeenCalledWith("glossary", "small", "#022FCD");
+    });
+
+    it("leaves the color undefined for an unselected non-glossary tier", () => {
+      const renderIcon = vi.fn(() => <span data-testid="domain-glyph" />);
+      render(
+        <SidebarItem
+          item={createMockItem("c-1", "category", "Category")}
+          {...defaultProps}
+          renderIcon={renderIcon}
+        />
+      );
+
+      expect(renderIcon).toHaveBeenCalledWith("category", "small", undefined);
+    });
+
+    it("hands the override down to children", () => {
+      const renderIcon = vi.fn(() => <span data-testid="domain-glyph" />);
+      const item = createMockItem("d-1", "glossary", "Domain", {
+        children: [createMockItem("d-2", "term", "Sub Domain")],
+      });
+      render(
+        <SidebarItem
+          item={item}
+          {...defaultProps}
+          expandedIds={new Set(["d-1"])}
+          renderIcon={renderIcon}
+        />
+      );
+
+      expect(screen.getAllByTestId("domain-glyph")).toHaveLength(2);
+      expect(renderIcon).toHaveBeenCalledWith("term", "small", undefined);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // testIds: consumers that address rows directly.
+  // -------------------------------------------------------------------------
+  describe("testIds", () => {
+    it("stamps a per-item testid derived from the item", () => {
+      render(
+        <SidebarItem
+          item={createMockItem("d-1", "glossary", "Domain")}
+          {...defaultProps}
+          testIds={{ item: (i) => `row-${i.id}` }}
+        />
+      );
+      expect(screen.getByTestId("row-d-1")).toBeInTheDocument();
+    });
+
+    it("stamps the chevron testid", () => {
+      render(
+        <SidebarItem
+          item={createMockItem("d-1", "glossary", "Domain")}
+          {...defaultProps}
+          testIds={{ chevron: "chev" }}
+        />
+      );
+      expect(screen.getAllByTestId("chev").length).toBeGreaterThan(0);
+    });
+
+    it("adds no testids when none are supplied", () => {
+      const { container } = render(
+        <SidebarItem
+          item={createMockItem("d-1", "glossary", "Domain")}
+          {...defaultProps}
+        />
+      );
+      expect(
+        container.querySelector('[role="treeitem"]')
+      ).not.toHaveAttribute("data-testid");
+    });
+
+    it("passes testids down to children", () => {
+      const item = createMockItem("d-1", "glossary", "Domain", {
+        children: [createMockItem("d-2", "term", "Sub Domain")],
+      });
+      render(
+        <SidebarItem
+          item={item}
+          {...defaultProps}
+          expandedIds={new Set(["d-1"])}
+          testIds={{ item: (i) => `row-${i.id}` }}
+        />
+      );
+      expect(screen.getByTestId("row-d-2")).toBeInTheDocument();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // selectionDriven: row selects, chevron toggles, box follows the selection.
+  // -------------------------------------------------------------------------
+  describe("selectionDriven", () => {
+    const expandable = () =>
+      createMockItem("d-1", "glossary", "Domain", {
+        children: [createMockItem("d-2", "term", "Sub Domain")],
+      });
+
+    it("row click only selects - it does not toggle", () => {
+      render(
+        <SidebarItem item={expandable()} {...defaultProps} selectionDriven />
+      );
+
+      fireEvent.click(screen.getByText("Domain").closest('[role="treeitem"]')!);
+
+      expect(mockOnSelect).toHaveBeenCalledWith("d-1");
+      expect(mockOnToggle).not.toHaveBeenCalled();
+    });
+
+    it("chevron click only toggles - it does not select", () => {
+      render(
+        <SidebarItem
+          item={expandable()}
+          {...defaultProps}
+          selectionDriven
+          testIds={{ chevron: "chev" }}
+        />
+      );
+
+      fireEvent.click(screen.getAllByTestId("chev")[0]);
+
+      expect(mockOnToggle).toHaveBeenCalledWith("d-1");
+      expect(mockOnSelect).not.toHaveBeenCalled();
+    });
+
+    it("chevron toggles AND selects when not selection-driven", () => {
+      render(
+        <SidebarItem
+          item={expandable()}
+          {...defaultProps}
+          testIds={{ chevron: "chev" }}
+        />
+      );
+
+      fireEvent.click(screen.getAllByTestId("chev")[0]);
+
+      expect(mockOnToggle).toHaveBeenCalledWith("d-1");
+      expect(mockOnSelect).toHaveBeenCalledWith("d-1");
+    });
+
+    it("frames the selected expanded branch, so the rest of the tree can stay open", () => {
+      // Selected + expanded -> group box.
+      render(
+        <SidebarItem
+          item={expandable()}
+          {...defaultProps}
+          selectedId="d-1"
+          expandedIds={new Set(["d-1"])}
+          selectionDriven
+          testIds={{ group: "group-box" }}
+        />
+      );
+
+      expect(screen.getByTestId("group-box")).toBeInTheDocument();
+    });
+
+    it("does not frame an expanded branch that is not selected", () => {
+      render(
+        <SidebarItem
+          item={expandable()}
+          {...defaultProps}
+          selectedId="something-else"
+          expandedIds={new Set(["d-1"])}
+          selectionDriven
+          testIds={{ group: "group-box" }}
+        />
+      );
+
+      expect(screen.queryByTestId("group-box")).not.toBeInTheDocument();
+    });
+
+    it("without selectionDriven, an expanded branch containing the selection is not framed", () => {
+      render(
+        <SidebarItem
+          item={expandable()}
+          {...defaultProps}
+          selectedId="d-2"
+          expandedIds={new Set(["d-1"])}
+          testIds={{ group: "group-box" }}
+        />
+      );
+
+      expect(screen.queryByTestId("group-box")).not.toBeInTheDocument();
+    });
+
+    it("passes selectionDriven down to children", () => {
+      const nested = createMockItem("d-1", "glossary", "Domain", {
+        children: [
+          createMockItem("d-2", "category", "Sub Domain", {
+            children: [createMockItem("d-3", "term", "Leaf")],
+          }),
+        ],
+      });
+      render(
+        <SidebarItem
+          item={nested}
+          {...defaultProps}
+          expandedIds={new Set(["d-1", "d-2"])}
+          selectionDriven
+        />
+      );
+
+      fireEvent.click(screen.getByText("Sub Domain").closest('[role="treeitem"]')!);
+
+      expect(mockOnSelect).toHaveBeenCalledWith("d-2");
+      expect(mockOnToggle).not.toHaveBeenCalled();
     });
   });
 

@@ -96,10 +96,11 @@ vi.mock('./glossaryUIHelpers', () => ({
 // recursively for the sidebar-accordion regression test — without changing
 // behavior for the ~120 other tests that rely on this flat default stub.
 vi.mock('./SidebarItem', () => ({
-  default: vi.fn(({ item, selectedId, onSelect, onToggle }: any) => (
+  default: vi.fn(({ item, selectedId, expandedIds, onSelect, onToggle }: any) => (
     <div
       data-testid={`sidebar-item-${item.id}`}
       data-selected={selectedId === item.id}
+      data-expanded={String(Boolean(expandedIds?.has?.(item.id)))}
       onClick={() => onSelect(item.id)}
     >
       <span>{item.displayName}</span>
@@ -186,9 +187,10 @@ vi.mock('./GlossariesSynonyms', () => ({
   ),
 }));
 
-vi.mock('./GlossariesLinkedAssets', () => ({
-  default: ({ linkedAssets, onAssetPreviewChange }: any) => (
-    <div data-testid="glossaries-linked-assets">
+// Linked assets moved to the shared Common/LinkedAssets component.
+vi.mock('../Common/LinkedAssets', () => ({
+  default: ({ linkedAssets, onAssetPreviewChange, emptyMessage }: any) => (
+    <div data-testid="glossaries-linked-assets" data-empty-message={emptyMessage}>
       <div data-testid="linked-assets-count">{linkedAssets.length}</div>
       {linkedAssets.map((asset: any, idx: number) => (
         <div key={idx} data-testid={`linked-asset-${idx}`} onClick={() => onAssetPreviewChange(asset)}>
@@ -518,6 +520,26 @@ describe('Glossaries', () => {
       await user.click(screen.getByTestId('sidebar-item-glossary-1'));
       // Should not throw
       expect(screen.getByTestId('sidebar-item-glossary-1')).toBeInTheDocument();
+    });
+
+    // Selecting a glossary no longer also toggles it; the chevron owns expansion.
+    // Previously, re-selecting a collapsed row would re-expand it.
+    it('selecting a collapsed sidebar item leaves it collapsed', async () => {
+      const user = userEvent.setup();
+      renderWithStore({ glossaries: { status: 'succeeded', glossaryItems: [mockGlossaryItem] } });
+
+      // Auto-selection expands the first glossary; collapse it via the chevron.
+      await user.click(screen.getByTestId('toggle-glossary-1'));
+      expect(screen.getByTestId('sidebar-item-glossary-1'))
+        .toHaveAttribute('data-expanded', 'false');
+
+      // Clicking the row only selects - it must not re-expand.
+      await user.click(screen.getByTestId('sidebar-item-glossary-1'));
+
+      expect(screen.getByTestId('sidebar-item-glossary-1'))
+        .toHaveAttribute('data-expanded', 'false');
+      expect(screen.getByTestId('sidebar-item-glossary-1'))
+        .toHaveAttribute('data-selected', 'true');
     });
 
     it('handles toggle on sidebar item', async () => {
@@ -919,6 +941,59 @@ describe('Glossaries', () => {
         expect(screen.getByTestId('detail-page-overview')).toBeInTheDocument();
         expect(screen.getByTestId('overview-name')).toHaveTextContent('Test Glossary');
       });
+    });
+
+    it('hides the back button in the header card for the top-level glossary (no parent)', async () => {
+      // Top-level glossary has no breadcrumb ancestors (getBreadcrumbs mock
+      // defaults to []), so there is nothing to navigate "back" to.
+      renderWithStore({ glossaries: { status: 'succeeded', glossaryItems: [mockGlossaryItem] } });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('overview-name')).toHaveTextContent('Test Glossary');
+      });
+
+      expect(screen.queryByTestId('ArrowBackIcon')).not.toBeInTheDocument();
+    });
+
+    it('shows the back button for a child item (category/term) and navigates to its parent on click', async () => {
+      const originalGetBreadcrumbsImpl = (getBreadcrumbs as unknown as ReturnType<typeof vi.fn>).getMockImplementation();
+
+      // Simulate a selected term whose breadcrumb chain has a parent category.
+      (getBreadcrumbs as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => [
+        { id: 'glossary-1', displayName: 'Test Glossary', type: 'glossary' },
+        { id: 'category-1', displayName: 'Test Category', type: 'category' },
+        { id: 'term-1', displayName: 'Test Term', type: 'term' },
+      ]);
+
+      try {
+        renderWithStore({
+          glossaries: {
+            status: 'succeeded',
+            glossaryItems: [mockGlossaryItem],
+            selectedId: 'term-1',
+          },
+        });
+
+        await waitFor(() => {
+          expect(screen.getByTestId('overview-name')).toHaveTextContent('Test Term');
+          expect(screen.getByTestId('ArrowBackIcon')).toBeInTheDocument();
+        });
+
+        // fireEvent (rather than userEvent) avoids simulating pointer hover,
+        // which isn't needed here and triggers an unrelated jsdom/MUI style
+        // computation crash on this subtree.
+        fireEvent.click(screen.getByTestId('ArrowBackIcon').closest('button')!);
+
+        // Clicking back should navigate selection to the direct parent
+        // (second-to-last breadcrumb), reflected in the rendered overview.
+        await waitFor(() => {
+          expect(screen.getByTestId('overview-name')).toHaveTextContent('Test Category');
+        });
+      } finally {
+        (getBreadcrumbs as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+          originalGetBreadcrumbsImpl as any
+        );
+      }
     });
   });
 

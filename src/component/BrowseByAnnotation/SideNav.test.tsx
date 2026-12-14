@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render as rtlRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { configureStore } from '@reduxjs/toolkit';
@@ -97,9 +97,9 @@ vi.mock('../Common/FilterBar', () => ({
 }));
 
 describe('SideNav', () => {
-  let mockOnItemClick: ReturnType<typeof vi.fn>;
-  let mockOnSubItemClick: ReturnType<typeof vi.fn>;
-  let mockOnFiltersChange: ReturnType<typeof vi.fn>;
+  let mockOnItemClick: Mock;
+  let mockOnSubItemClick: Mock;
+  let mockOnFiltersChange: Mock;
 
   beforeEach(() => {
     vi.clearAllMocks();

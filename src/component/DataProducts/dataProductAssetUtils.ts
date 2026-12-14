@@ -123,6 +123,7 @@ const SYSTEM_LABELS: Record<string, string> = {
   sqladmin: 'Cloud SQL',
   aiplatform: 'Vertex AI',
   metastore: 'Dataproc Metastore',
+  cloudresourcemanager: 'Google Cloud',
   looker: 'Looker',
   alloydb: 'AlloyDB',
 };
@@ -133,11 +134,17 @@ const assetType = (segments: string[]): string => {
   return collection.replace(/ies$/, 'y').replace(/s$/, '').toLowerCase() || 'resource';
 };
 
+export const DEFAULT_FALLBACK_DESCRIPTION = 'Not found in Knowledge Catalog search - showing the details provided by the data product.';
+
 /**
  * Search-result-shaped entry for an asset the catalog search did not return,
- * so it is still listed (with the information the data product API provides).
+ * so it is still listed (with the information its source API provides, which
+ * `description` names - a data product by default).
  */
-export const buildFallbackAssetEntry = (asset: DataProductAsset): SearchResult => {
+export const buildFallbackAssetEntry = (
+  asset: DataProductAsset,
+  description: string = DEFAULT_FALLBACK_DESCRIPTION,
+): SearchResult => {
   const resource = String(asset.resource || asset.name || '');
   const parsed = parseResource(resource);
   const segments = parsed?.segments ?? resource.split('/').filter(Boolean);
@@ -153,7 +160,7 @@ export const buildFallbackAssetEntry = (asset: DataProductAsset): SearchResult =
         displayName,
         system: SYSTEM_LABELS[service] ?? (service || 'Unknown'),
         location: after(segments, 'locations') ?? '',
-        description: 'Not found in Knowledge Catalog search - showing the details provided by the data product.',
+        description,
       },
       aspects: {},
       notInCatalog: true,
@@ -168,6 +175,7 @@ export const buildFallbackAssetEntry = (asset: DataProductAsset): SearchResult =
 export const mergeAssetsWithSearchResults = (
   assets: DataProductAsset[],
   results: SearchResult[],
+  fallbackDescription?: string,
 ): SearchResult[] => {
   const byFqn = new Map<string, SearchResult>();
   const byResource = new Map<string, SearchResult>();
@@ -183,7 +191,7 @@ export const mergeAssetsWithSearchResults = (
     const resource = String(asset?.resource || '');
     const fqn = resourceToFqn(resource);
     const match = (fqn && byFqn.get(fqn)) || byResource.get(resourcePath(resource));
-    const row = match ?? buildFallbackAssetEntry(asset);
+    const row = match ?? buildFallbackAssetEntry(asset, fallbackDescription);
     const key = String(row.dataplexEntry?.name || resource);
     if (seen.has(key)) return;
     seen.add(key);
