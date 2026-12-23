@@ -225,7 +225,7 @@ export const generateLookerStudioLink = (entry: any) => {
   const project = fqnParts[0];
   const dataset = fqnParts[1];
   const table = fqnParts[2];
-  const baseUrl = 'https://lookerstudio.google.com/u/0/reporting/create';
+  const baseUrl = 'https://datastudio.google.com/reporting/create';
   const queryParams = new URLSearchParams({
     'c.mode': 'edit',
     'c.source': 'BQ_UI',

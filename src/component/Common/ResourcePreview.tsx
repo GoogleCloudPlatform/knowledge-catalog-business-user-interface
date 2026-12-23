@@ -44,7 +44,7 @@ import { FEATURE_FLAGS } from '../../utils/featureFlags';
  *
  * The UI consists of:
  * -   A header with the resource title, a "Close" button, and dynamic links
- * to "Open in BigQuery" and "Explore with Looker Studio" (if applicable).
+ * to "Open in BigQuery" and "Explore with Data Studio" (if applicable).
  * -   Metadata tags (e.g., "BigQuery", "Table").
  * -   CTA buttons: "View Details" and "Request Access".
  * -   A tabbed interface for "Overview", "Schema", and "Aspects".
@@ -565,7 +565,7 @@ const ResourcePreview: React.FC<ResourcePreviewProps> = ({
 
             {/* Looker icon button */}
             {isBigQuery && (
-              <Tooltip title={entryStatus !== 'succeeded' ? "Loading link..." : (demoMode ? "Disabled in Demo Mode" : "Explore with Looker Studio")} arrow>
+              <Tooltip title={entryStatus !== 'succeeded' ? "Loading link..." : (demoMode ? "Disabled in Demo Mode" : "Explore with Data Studio")} arrow>
                 <Box
                   component="button"
                   sx={{
@@ -595,7 +595,7 @@ const ResourcePreview: React.FC<ResourcePreviewProps> = ({
                 >
                   <img
                     src="/assets/svg/looker-icon.svg"
-                    alt="Explore with Looker Studio"
+                    alt="Explore with Data Studio"
                     style={{ width: 'var(--icon-img-size)', height: 'var(--icon-img-size)' }}
                   />
                 </Box>

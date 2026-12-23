@@ -26,7 +26,7 @@ const PROCESS_TYPES: Record<OriginSourceType, ProcessTypeInfo> = {
   COMPOSER: { label: 'Composer (Airflow) task', icon: SchedulerIcon, color: '#7B1FA2' },
   DATA_FUSION: { label: 'Data Fusion pipeline', icon: DataStreamIcon, color: '#00897B' },
   DATAPROC: { label: 'Dataproc job', icon: DataprocIcon, color: '#E65100' },
-  LOOKER_STUDIO: { label: 'Looker Studio', icon: DashboardIcon, color: '#4285F4' },
+  LOOKER_STUDIO: { label: 'Data Studio', icon: DashboardIcon, color: '#4285F4' },
   LOOKER_CORE: { label: 'Looker', icon: LookerIcon, color: '#5F6368' },
   VERTEX_AI: { label: 'Vertex AI pipeline', icon: VertexIcon, color: '#1967D2' },
   CUSTOM: { label: 'Custom / OpenLineage', icon: CodeAssetIcon, color: '#795548' },

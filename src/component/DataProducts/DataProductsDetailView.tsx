@@ -44,7 +44,7 @@ import axios from '../../utils/apiInterceptor'
  * - A "Back" button (`goBack`) that uses an internal Redux `entry.history`
  * stack for navigation before falling back to browser history.
  * - The entry's title and descriptive `Tag` components.
- * - Action buttons, such as "Open in BigQuery" and "Explore with Looker
+ * - Action buttons, such as "Open in BigQuery" and "Explore with Data
  * Studio" (conditional on the entry type).
  * 4.  **Tabbed Interface**: It renders a `Tabs` component that dynamically
  * displays different tabs based on the `entryType`:

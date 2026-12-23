@@ -61,7 +61,7 @@ import { useNoAccess } from '../../contexts/NoAccessContext';
  * - A "Back" button (`goBack`) that uses an internal Redux `entry.history`
  * stack for navigation before falling back to browser history.
  * - The entry's title and descriptive `Tag` components.
- * - Action buttons, such as "Open in BigQuery" and "Explore with Looker
+ * - Action buttons, such as "Open in BigQuery" and "Explore with Data
  * Studio" (conditional on the entry type).
  * 4.  **Tabbed Interface**: It renders a `Tabs` component that dynamically
  * displays different tabs based on the `entryType`:
@@ -727,7 +727,7 @@ useEffect(() => {
     );
   };
 
-  // CTA buttons (Open in BigQuery / Explore in Looker), reused in header card + compact sticky header
+  // CTA buttons (Open in BigQuery / Explore in Data Studio), reused in header card + compact sticky header
 const ctaButtons = (
     <>
       <Box
@@ -797,11 +797,11 @@ const ctaButtons = (
         }}>
         <img
           src="/assets/svg/looker-icon.svg"
-          alt="Open in Looker"
+          alt="Open in Data Studio"
           style={{ width: "20px", height: "20px", flexShrink: 0 }}
         />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          Explore in Looker
+          Explore in Data Studio
         </span>
       </Box>
     </>

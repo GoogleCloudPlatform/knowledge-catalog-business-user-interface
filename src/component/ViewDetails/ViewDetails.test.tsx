@@ -93,7 +93,7 @@ vi.mock('../../utils/resourceUtils', () => ({
     return 'Other';
   }),
   generateBigQueryLink: vi.fn(() => 'https://console.cloud.google.com/bigquery?ws=test'),
-  generateLookerStudioLink: vi.fn(() => 'https://lookerstudio.google.com'),
+  generateLookerStudioLink: vi.fn(() => 'https://datastudio.google.com'),
   hasValidAnnotationData: vi.fn(() => true),
   getFormattedDateTimeParts: vi.fn((seconds: number) => {
     if (!seconds) return { date: '-', time: '' };
@@ -549,18 +549,18 @@ describe('ViewDetails', () => {
       );
     });
 
-    it('renders Looker Studio button and opens Looker Studio', async () => {
+    it('renders Data Studio button and opens Data Studio', async () => {
       renderViewDetails();
 
       await waitFor(() => {
-        const lookerButton = screen.getByText('Explore in Looker');
+        const lookerButton = screen.getByText('Explore in Data Studio');
         expect(lookerButton).toBeInTheDocument();
       });
 
-      const lookerButton = screen.getByText('Explore in Looker');
+      const lookerButton = screen.getByText('Explore in Data Studio');
       fireEvent.click(lookerButton);
 
-      expect(mockWindowOpen).toHaveBeenCalledWith('https://lookerstudio.google.com', '_blank');
+      expect(mockWindowOpen).toHaveBeenCalledWith('https://datastudio.google.com', '_blank');
     });
 
     it('renders tabs for Tables entry type', async () => {
@@ -895,7 +895,7 @@ describe('ViewDetails', () => {
       });
 
       expect(screen.queryByText('Open in BigQuery')).not.toBeInTheDocument();
-      expect(screen.queryByText('Explore in Looker')).not.toBeInTheDocument();
+      expect(screen.queryByText('Explore in Data Studio')).not.toBeInTheDocument();
     });
 
     it('switches to Glossary Terms tab for Other entry type', async () => {
@@ -1775,16 +1775,16 @@ describe('ViewDetails', () => {
       );
     });
 
-    it('generates correct Looker Studio link', async () => {
+    it('generates correct Data Studio link', async () => {
       renderViewDetails();
 
       await waitFor(() => {
-        const lookerButton = screen.getByText('Explore in Looker');
+        const lookerButton = screen.getByText('Explore in Data Studio');
         fireEvent.click(lookerButton);
       });
 
       expect(mockWindowOpen).toHaveBeenCalledWith(
-        expect.stringContaining('lookerstudio.google.com'),
+        expect.stringContaining('datastudio.google.com'),
         '_blank'
       );
     });

@@ -810,9 +810,9 @@ describe("resourceUtils", () => {
   });
 
   describe("generateLookerStudioLink", () => {
-    it("should generate valid Looker Studio link", () => {
+    it("should generate valid Data Studio link", () => {
       const result = generateLookerStudioLink(mockEntry);
-      expect(result).toContain("lookerstudio.google.com");
+      expect(result).toContain("datastudio.google.com");
       expect(result).toContain("test-project");
       expect(result).toContain("my-dataset");
       expect(result).toContain("my-table");

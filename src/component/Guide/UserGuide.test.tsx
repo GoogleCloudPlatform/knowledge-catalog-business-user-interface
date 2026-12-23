@@ -436,7 +436,7 @@ describe("UserGuide", () => {
         expect(screen.getByText("3. Lineage")).toBeInTheDocument();
         expect(screen.getByText("4. Data Profile")).toBeInTheDocument();
         expect(screen.getByText("5. Data Quality")).toBeInTheDocument();
-        expect(screen.getByText("6. Explore Data in Source or with Looker Studio")).toBeInTheDocument();
+        expect(screen.getByText("6. Explore Data in Source or with Data Studio")).toBeInTheDocument();
       });
     });
 
