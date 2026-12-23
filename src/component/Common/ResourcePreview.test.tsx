@@ -165,7 +165,7 @@ vi.mock('../../utils/resourceUtils', () => ({
     if (!time) return { date: '-', time: '-' };
     return { date: '1/1/2022', time: '12:00 AM' };
   }),
-  generateLookerStudioLink: vi.fn((entry: any) => entry ? 'https://lookerstudio.google.com/test' : ''),
+  generateLookerStudioLink: vi.fn((entry: any) => entry ? 'https://datastudio.google.com/test' : ''),
   generateBigQueryLink: vi.fn((entry: any) => entry ? 'https://console.cloud.google.com/bigquery?project=test' : ''),
   extractProjectNumberFromEntryName: vi.fn((entryName?: string) => {
     if (!entryName) return '';
@@ -372,7 +372,7 @@ describe('ResourcePreview', () => {
       renderResourcePreview({ previewData: mockPreviewData });
 
       expect(screen.getByAltText('Open in BigQuery')).toBeInTheDocument();
-      expect(screen.getByAltText('Explore with Looker Studio')).toBeInTheDocument();
+      expect(screen.getByAltText('Explore with Data Studio')).toBeInTheDocument();
     });
 
     it('does not show BigQuery/Looker icons for non-BigQuery systems', () => {
@@ -387,7 +387,7 @@ describe('ResourcePreview', () => {
       renderResourcePreview({ previewData: customPreviewData });
 
       expect(screen.queryByAltText('Open in BigQuery')).not.toBeInTheDocument();
-      expect(screen.queryByAltText('Explore with Looker Studio')).not.toBeInTheDocument();
+      expect(screen.queryByAltText('Explore with Data Studio')).not.toBeInTheDocument();
     });
 
     it('opens BigQuery link when clicked', () => {
@@ -411,11 +411,11 @@ describe('ResourcePreview', () => {
 
       renderResourcePreview({ previewData: mockPreviewData });
 
-      const lookerButton = screen.getByAltText('Explore with Looker Studio');
+      const lookerButton = screen.getByAltText('Explore with Data Studio');
       fireEvent.click(lookerButton.parentElement!);
 
       expect(mockOpen).toHaveBeenCalledWith(
-        'https://lookerstudio.google.com/test',
+        'https://datastudio.google.com/test',
         '_blank'
       );
 
@@ -1013,7 +1013,7 @@ describe('ResourcePreview', () => {
 
       renderResourcePreview({ previewData: mockPreviewData, demoMode: true });
 
-      const lookerButton = screen.getByAltText('Explore with Looker Studio');
+      const lookerButton = screen.getByAltText('Explore with Data Studio');
       fireEvent.click(lookerButton.parentElement!);
 
       expect(mockOpen).not.toHaveBeenCalled();

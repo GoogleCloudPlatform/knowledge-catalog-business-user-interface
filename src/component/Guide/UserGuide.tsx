@@ -745,23 +745,23 @@ const UserGuide: React.FC = () => {
           (e.g., uniqueness, completeness, validity) the data passes or fails.
         </Typography>
         <Typography variant="h6" gutterBottom component="div" sx={{ mt: 2 }}>
-          6. Explore Data in Source or with Looker Studio
+          6. Explore Data in Source or with Data Studio
         </Typography>
         <Typography paragraph>
           From the detailed asset page, you have options in the top corner to move beyond discovery and begin analysis using external tools, provided you have the necessary permissions:
         </Typography>
         <ul>
           <li><Typography><strong>Explore in Source:</strong> This option typically launches the original GCP product console (e.g., Open in BigQuery or Cloud Spanner) and directs you to the exact data asset. This is essential for users who need to perform technical queries or deeper, in-platform analysis.</Typography></li>
-          <li><Typography><strong>Explore with Looker Studio:</strong> This option directly initiates a Looker Studio connection, allowing you to immediately begin building reports, dashboards, or visualizations using the data asset. This streamlines the hand-off from data discovery to business intelligence.</Typography></li>
+          <li><Typography><strong>Explore with Data Studio:</strong> This option directly initiates a Data Studio connection, allowing you to immediately begin building reports, dashboards, or visualizations using the data asset. This streamlines the hand-off from data discovery to business intelligence.</Typography></li>
         </ul>
         <Box
           component="img"
           src="/assets/images/fig14-explore.png"
-          alt="Explore options in Knowledge Catalog: Open in BigQuery and Explore with Looker Studio"
+          alt="Explore options in Knowledge Catalog: Open in BigQuery and Explore with Data Studio"
           sx={{ width: '100%', border: '1px solid #ddd', borderRadius: '4px', my: 2 }}
         />
         <Typography variant="caption" display="block" gutterBottom sx={{ textAlign: 'center' }}>
-          Fig 14. Options to explore the data - with Source (BigQuery in this case) and Looker Studio
+          Fig 14. Options to explore the data - with Source (BigQuery in this case) and Data Studio
         </Typography>
       </>
     ),

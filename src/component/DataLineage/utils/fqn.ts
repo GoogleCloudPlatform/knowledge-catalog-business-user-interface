@@ -187,7 +187,7 @@ export const SYSTEM_REGISTRY: Record<string, SystemDef> = {
     },
   },
   looker_studio: {
-    label: 'Looker Studio',
+    label: 'Data Studio',
     icon: DashboardIcon,
     typesBySegments: ['Report', 'Data source'],
     subTypes: {

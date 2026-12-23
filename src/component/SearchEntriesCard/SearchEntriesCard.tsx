@@ -704,11 +704,11 @@ const SearchEntriesCard: React.FC<SearchEntriesCardProps> = ({ entry, sx, isSele
                   )
                 )}
 
-                {/* Explore with Looker Studio */}
+                {/* Explore with Data Studio */}
                 {entry.entrySource?.system?.toLowerCase() === 'bigquery' && (
                   isAccessConfirmed ? (
                     lookerStudioLink ? (
-                      <Tooltip title="Explore with Looker Studio" arrow placement="top">
+                      <Tooltip title="Explore with Data Studio" arrow placement="top">
                         <Box
                           onClick={(e: React.MouseEvent) => { e.stopPropagation(); window.open(lookerStudioLink, '_blank'); }}
                           sx={{
@@ -725,7 +725,7 @@ const SearchEntriesCard: React.FC<SearchEntriesCardProps> = ({ entry, sx, isSele
                             '&:hover': { backgroundColor: mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)' },
                           }}
                         >
-                          <img src={LookerStudioIcon} alt="Looker Studio" style={{ width: '20px', height: '20px' }} />
+                          <img src={LookerStudioIcon} alt="Data Studio" style={{ width: '20px', height: '20px' }} />
                         </Box>
                       </Tooltip>
                     ) : (
@@ -740,7 +740,7 @@ const SearchEntriesCard: React.FC<SearchEntriesCardProps> = ({ entry, sx, isSele
                         boxSizing: 'border-box',
                         opacity: 0.4,
                       }}>
-                        <img src={LookerStudioIcon} alt="Looker Studio" style={{ width: '20px', height: '20px' }} />
+                        <img src={LookerStudioIcon} alt="Data Studio" style={{ width: '20px', height: '20px' }} />
                       </div>
                     )
                   ) : isAccessLoading ? (
@@ -768,7 +768,7 @@ const SearchEntriesCard: React.FC<SearchEntriesCardProps> = ({ entry, sx, isSele
                       boxSizing: 'border-box',
                       opacity: 0.4,
                     }}>
-                      <img src={LookerStudioIcon} alt="Looker Studio" style={{ width: '20px', height: '20px' }} />
+                      <img src={LookerStudioIcon} alt="Data Studio" style={{ width: '20px', height: '20px' }} />
                     </div>
                   )
                 )}
